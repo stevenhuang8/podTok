@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: podtok
+          POSTGRES_PASSWORD: podtok
+          POSTGRES_DB: podtok
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U podtok" --health-interval 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://podtok:podtok@localhost:5432/podtok
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install workspace
+        run: uv sync --all-packages --frozen
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Migrations apply cleanly
+        run: uv run alembic -c packages/core/alembic.ini upgrade head
+      - name: Test
+        run: uv run pytest
+
+  # Mobile lint/test job is added with the React Native project (task 19).

@@ -1,0 +1,373 @@
+"""SQLAlchemy models for every pod_tok table.
+
+Shared by the API, ingestion workers and ranking jobs. Schema changes go through Alembic
+(`packages/core/migrations`); run `make migrate` after pulling.
+"""
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+# Text embedding size for segments and listeners (e.g. bge-small-en-v1.5).
+# Changing it requires a migration and re-embedding every segment.
+EMBEDDING_DIM = 384
+
+# Deterministic constraint names so Alembic autogenerate produces stable migrations.
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def _pg_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
+    """Native Postgres enum stored by value (lowercase strings)."""
+    return Enum(enum_cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+def _uuid_pk() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _created_at() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class InterestSource(enum.StrEnum):
+    ONBOARDING = "onboarding"
+    IMPLICIT = "implicit"
+
+
+class TranscriptStatus(enum.StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class ReviewStatus(enum.StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class SegmentPool(enum.StrEnum):
+    TEST = "test"  # new segments, served only in exploration slots
+    MAIN = "main"  # graduated segments
+
+
+class EventType(enum.StrEnum):
+    SHOWN = "shown"
+    INTRO_HEARD = "intro_heard"
+    PLAY = "play"
+    SKIP = "skip"
+    COMPLETE = "complete"
+    REWIND = "rewind"
+    VOICE_COMMAND = "voice_command"
+    NOT_FOR_ME = "not_for_me"
+    MORE_LIKE_THIS = "more_like_this"
+    KEEP_GOING = "keep_going"
+    SAVE = "save"
+    SURVEY_ANSWER = "survey_answer"
+    DRIVE_START = "drive_start"
+    DRIVE_END = "drive_end"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    auth_provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    auth_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(320))
+    family_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    onboarding_completed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+    interests: Mapped[list["UserInterest"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        Index("uq_users_auth_provider_auth_id", "auth_provider", "auth_id", unique=True),
+    )
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = _created_at()
+
+    parent: Mapped["Topic | None"] = relationship(remote_side=[id])
+
+
+class UserInterest(Base):
+    __tablename__ = "user_interests"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    topic_id: Mapped[int] = mapped_column(
+        ForeignKey("topics.id", ondelete="CASCADE"), primary_key=True
+    )
+    weight: Mapped[float] = mapped_column(Float, default=1.0, server_default=text("1.0"))
+    source: Mapped[InterestSource] = mapped_column(
+        _pg_enum(InterestSource, "interest_source"), nullable=False
+    )
+
+    user: Mapped[User] = relationship(back_populates="interests")
+    topic: Mapped[Topic] = relationship()
+
+
+class Show(Base):
+    __tablename__ = "shows"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    rss_url: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    publisher: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    artwork_url: Mapped[str | None] = mapped_column(Text)
+    # Content-rights gate: episodes of shows without this flag are never segmented.
+    rights_allows_segmentation: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    explicit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Top shows get human review of every segment.
+    top_show: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = _created_at()
+
+    # RSS polling state (conditional GET + failure tracking).
+    feed_etag: Mapped[str | None] = mapped_column(Text)
+    feed_last_modified: Mapped[str | None] = mapped_column(Text)
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consecutive_fetch_failures: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0")
+    )
+    last_fetch_error: Mapped[str | None] = mapped_column(Text)
+
+    episodes: Mapped[list["Episode"]] = relationship(back_populates="show")
+
+
+class Episode(Base):
+    __tablename__ = "episodes"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    show_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shows.id", ondelete="CASCADE"), nullable=False
+    )
+    # RSS item guid; only unique within a feed.
+    guid: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    audio_url: Mapped[str] = mapped_column(Text, nullable=False)
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger)
+    transcript_status: Mapped[TranscriptStatus] = mapped_column(
+        _pg_enum(TranscriptStatus, "transcript_status"),
+        default=TranscriptStatus.PENDING,
+        server_default=TranscriptStatus.PENDING.value,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+    show: Mapped[Show] = relationship(back_populates="episodes")
+    transcript: Mapped["Transcript | None"] = relationship(
+        back_populates="episode", cascade="all, delete-orphan"
+    )
+    segments: Mapped[list["Segment"]] = relationship(back_populates="episode")
+
+    __table_args__ = (
+        UniqueConstraint("show_id", "guid", name="uq_episodes_show_id_guid"),
+        Index("ix_episodes_show_id_published_at", "show_id", "published_at"),
+        Index("ix_episodes_transcript_status", "transcript_status"),
+    )
+
+
+class Transcript(Base):
+    __tablename__ = "transcripts"
+
+    episode_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("episodes.id", ondelete="CASCADE"), primary_key=True
+    )
+    # [{"word": str, "start_ms": int, "end_ms": int, "speaker": str | None}, ...]
+    words: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    language: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = _created_at()
+
+    episode: Mapped[Episode] = relationship(back_populates="transcript")
+
+
+class Segment(Base):
+    __tablename__ = "segments"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    episode_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("episodes.id", ondelete="CASCADE"), nullable=False
+    )
+    start_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    end_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    topics: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), default=list, server_default=text("'{}'"), nullable=False
+    )
+    entities: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb"), nullable=False
+    )
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    explicit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    needs_visuals: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    pace_wpm: Mapped[int | None] = mapped_column(Integer)
+    loudness_lufs: Mapped[float | None] = mapped_column(Float)
+    quality_score: Mapped[float | None] = mapped_column(Float)
+    cut_quality_score: Mapped[float | None] = mapped_column(Float)
+    review_status: Mapped[ReviewStatus] = mapped_column(
+        _pg_enum(ReviewStatus, "review_status"),
+        default=ReviewStatus.PENDING,
+        server_default=ReviewStatus.PENDING.value,
+        nullable=False,
+    )
+    pool: Mapped[SegmentPool] = mapped_column(
+        _pg_enum(SegmentPool, "segment_pool"),
+        default=SegmentPool.TEST,
+        server_default=SegmentPool.TEST.value,
+        nullable=False,
+    )
+    intro_text: Mapped[str | None] = mapped_column(Text)
+    intro_audio_url: Mapped[str | None] = mapped_column(Text)
+    audio_url: Mapped[str | None] = mapped_column(Text)
+    listen_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = _created_at()
+
+    episode: Mapped[Episode] = relationship(back_populates="segments")
+
+    __table_args__ = (
+        CheckConstraint("end_ms > start_ms", name="valid_range"),
+        CheckConstraint("duration_ms = end_ms - start_ms", name="duration_matches_range"),
+        Index("ix_segments_episode_id_start_ms", "episode_id", "start_ms"),
+        Index("ix_segments_review_status_pool", "review_status", "pool"),
+        Index(
+            "ix_segments_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_segments_topics_gin", "topics", postgresql_using="gin"),
+    )
+
+
+class DriveSession(Base):
+    __tablename__ = "drive_sessions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expected_duration_ms: Mapped[int | None] = mapped_column(BigInteger)
+    route_type: Mapped[str | None] = mapped_column(String(32))  # e.g. commute, trip
+    session_intent_topic: Mapped[str | None] = mapped_column(String(64))
+
+    __table_args__ = (Index("ix_drive_sessions_user_id_started_at", "user_id", "started_at"),)
+
+
+class PlaybackEvent(Base):
+    """One listener action. `id` is generated on the device, so re-uploads are idempotent."""
+
+    __tablename__ = "playback_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("drive_sessions.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    # Null for session-level events (drive_start, drive_end).
+    segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("segments.id", ondelete="SET NULL")
+    )
+    type: Mapped[EventType] = mapped_column(_pg_enum(EventType, "event_type"), nullable=False)
+    position_ms: Mapped[int | None] = mapped_column(BigInteger)
+    seconds_played: Mapped[float | None] = mapped_column(Float)
+    vehicle_moving: Mapped[bool | None] = mapped_column(Boolean)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    metadata_: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, default=dict, server_default=text("'{}'::jsonb"), nullable=False
+    )
+    received_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        Index("ix_playback_events_user_id_ts", "user_id", "ts"),
+        Index("ix_playback_events_session_id", "session_id"),
+        Index("ix_playback_events_segment_id_type", "segment_id", "type"),
+    )
+
+
+class LibraryItem(Base):
+    __tablename__ = "library_items"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    episode_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("episodes.id", ondelete="CASCADE"), primary_key=True
+    )
+    position_ms: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    saved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ListenerEmbedding(Base):
+    __tablename__ = "listener_embeddings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    vector: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )

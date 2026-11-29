@@ -1,0 +1,352 @@
+{
+  "master": {
+    "tasks": [
+      {
+        "id": 1,
+        "title": "Monorepo scaffolding and development environment setup",
+        "description": "Initialize monorepo structure with apps/mobile, services/api, services/ingest, services/ranking, services/review, and infra directories. Set up docker-compose with Postgres 16 + pgvector, Redis, and MinIO for local development.",
+        "details": "Create monorepo root with package manager (npm/yarn workspaces or pnpm). Structure:\n- `apps/mobile/` - React Native TypeScript project\n- `services/api/` - Python FastAPI project with poetry/pip\n- `services/ingest/` - Python workers\n- `services/ranking/` - Python ML library\n- `services/review/` - Admin routes (can live in API)\n- `infra/docker-compose.yml` with:\n  * postgres:16 with pgvector extension enabled\n  * redis:latest\n  * minio:latest (S3-compatible object storage)\n- Shared .env.example with connection strings\n- Root-level README with setup instructions\n- CI skeleton (GitHub Actions or similar) with lint/test placeholders",
+        "testStrategy": "Verify docker-compose up starts all services. Check Postgres pgvector extension with SELECT * FROM pg_extension WHERE extname='vector'. Confirm Redis ping and MinIO console access. Run empty test suites in each service to validate CI pipeline.",
+        "priority": "high",
+        "dependencies": [],
+        "status": "done",
+        "subtasks": [],
+        "updatedAt": "2026-11-29T00:02:16.036Z"
+      },
+      {
+        "id": 2,
+        "title": "Database schema and migrations for core models",
+        "description": "Design and implement Postgres schema for User, UserInterest, Topic, Show, Episode, Transcript, Segment, DriveSession, PlaybackEvent, LibraryItem, and ListenerEmbedding tables with pgvector columns for embeddings.",
+        "details": "Use Alembic (Python) for migrations. Schema:\n- users: id (uuid primary key), auth_provider, auth_id, email, created_at, family_mode (bool), onboarding_completed (bool)\n- user_interests: user_id, topic_id, weight (float), source (enum: onboarding|implicit), primary key (user_id, topic_id)\n- topics: id, name, parent_id (self-reference for hierarchy), created_at\n- shows: id (uuid), rss_url (unique), title, publisher, rights_allows_segmentation (bool), explicit (bool), top_show (bool), created_at\n- episodes: id (uuid), show_id (fk), guid (unique), title, published_at, audio_url, duration_ms, transcript_status (enum: pending|processing|done|failed)\n- transcripts: episode_id (fk, primary key), words (jsonb array with {word, start_ms, end_ms, speaker})\n- segments: id (uuid), episode_id (fk), start_ms, end_ms, duration_ms, title, topics (text[]), entities (jsonb), embedding (vector(384) or 768), explicit (bool), needs_visuals (bool), pace_wpm (int), loudness_lufs (float), quality_score (float), cut_quality_score (float), review_status (enum: pending|approved|rejected), pool (enum: test|main), intro_text, intro_audio_url, audio_url, listen_count (int default 0), created_at\n- drive_sessions: id (uuid), user_id (fk), started_at, ended_at, expected_duration_ms, route_type (text), session_intent_topic (text)\n- playback_events: id (uuid), session_id (fk), user_id (fk), segment_id (fk), type (enum), position_ms, seconds_played, vehicle_moving (bool), ts (timestamptz), metadata (jsonb)\n- library_items: user_id (fk), episode_id (fk), position_ms, saved_at, primary key (user_id, episode_id)\n- listener_embeddings: user_id (fk, primary key), vector (vector(384) or 768), updated_at\nCreate indexes: segments(embedding) using HNSW, playback_events(user_id, ts), segments(review_status, pool), episodes(show_id, published_at).",
+        "testStrategy": "Run migrations up and down. Insert sample rows for each table. Test pgvector similarity search with SELECT id FROM segments ORDER BY embedding <-> '[0.1, 0.2, ...]' LIMIT 10. Verify foreign key constraints and indexes with EXPLAIN.",
+        "priority": "high",
+        "dependencies": [
+          "1"
+        ],
+        "status": "done",
+        "subtasks": [],
+        "updatedAt": "2026-11-29T00:05:15.630Z"
+      },
+      {
+        "id": 3,
+        "title": "RSS feed ingestion worker with rights flag enforcement",
+        "description": "Build worker to poll podcast RSS feeds, parse episodes, and store in the Episode table. Enforce per-show rights_allows_segmentation flag; skip shows that don't allow segmentation.",
+        "details": "Python worker using feedparser library. Job:\n1. SELECT shows WHERE rights_allows_segmentation = true\n2. For each show, fetch RSS feed (with User-Agent, respect 304 Not Modified)\n3. Parse episodes: guid, title, published_at, audio_url (enclosure), duration from itunes:duration\n4. INSERT episodes ON CONFLICT (guid) DO UPDATE to handle republishes\n5. Set transcript_status = 'pending'\n6. Log ingestion metrics (episodes added, errors)\nSchedule: cron every 30 min or triggered by webhook. Store last-fetched timestamp per show. Handle feed errors gracefully (retry with exponential backoff, alert after 3 failures).",
+        "testStrategy": "Seed shows table with 5 test RSS feeds (mix of rights_allows_segmentation true/false). Run worker. Verify only episodes from allowed shows are inserted. Check idempotency by running twice. Simulate feed errors (404, malformed XML) and verify error handling.",
+        "priority": "high",
+        "dependencies": [
+          "2"
+        ],
+        "status": "done",
+        "subtasks": [],
+        "updatedAt": "2026-11-29T00:08:18.848Z"
+      },
+      {
+        "id": 4,
+        "title": "Speech-to-text transcription worker with word timestamps and speaker diarization",
+        "description": "Implement worker to transcribe episode audio using WhisperX or faster-whisper with word-level timestamps and speaker labels, storing results in Transcript table.",
+        "details": "Python worker with WhisperX (or faster-whisper + pyannote for diarization). Job:\n1. SELECT episodes WHERE transcript_status = 'pending' LIMIT 10\n2. Download audio_url to temp file\n3. Run WhisperX with word_timestamps=True and diarization\n4. Output: [{word, start_ms, end_ms, speaker}, ...]\n5. INSERT into transcripts table as jsonb\n6. UPDATE episodes SET transcript_status = 'done'\n7. On error, set transcript_status = 'failed' and log\nUse GPU workers if available. Batch processing with queue (Redis-backed). Estimate cost: ~$0.006/min with Whisper large-v3 on GPU; self-host to control cost.\n<info added on 2026-11-29T00:34:25.581Z>\nNOT STARTED (deferred 2026-11-28 by user). Open decision before implementation: speech-to-text engine. Options considered: (a) hosted API such as Deepgram or AssemblyAI with built-in word timestamps + diarization (~$50-130 for the 500-episode backfill, needs API key); (b) local faster-whisper/mlx-whisper + pyannote on the dev Mac (free, ~1 day of machine time for backfill, needs Hugging Face token + PyTorch); (c) pluggable interface supporting both. Inputs already in place: episodes are queued with transcript_status='pending' by the RSS worker (task 3); transcripts table stores words JSONB [{word,start_ms,end_ms,speaker}]; ix_episodes_transcript_status index exists. Tasks 5-11 (segmentation through seed catalog) are blocked on this.\n</info added on 2026-11-29T00:34:25.581Z>",
+        "testStrategy": "Transcribe 3 test episodes (short, long, multi-speaker). Verify word timestamps align with audio (spot-check 5 random words). Check speaker labels distinguish at least 2 speakers. Measure processing time (target < 0.3x real-time on GPU). Test error handling with corrupt audio file.",
+        "priority": "high",
+        "dependencies": [
+          "2",
+          "3"
+        ],
+        "status": "deferred",
+        "subtasks": [],
+        "updatedAt": "2026-11-29T00:34:14.266Z"
+      },
+      {
+        "id": 5,
+        "title": "Topic-shift segmentation with context-dependence and mid-sentence rejection",
+        "description": "Build segmentation worker to split transcripts into 3-15 minute standalone segments at topic shifts, rejecting cuts that start mid-sentence or depend on earlier context.",
+        "details": "Python worker using sentence-transformers for transcript embeddings. Algorithm:\n1. SELECT episodes WHERE transcript_status = 'done' AND NOT EXISTS (SELECT 1 FROM segments WHERE episode_id = episodes.id)\n2. Load transcript words, reconstruct sentences (split on punctuation + pauses > 500ms)\n3. Compute sentence embeddings (e.g., all-MiniLM-L6-v2, 384-dim)\n4. Sliding window: compute cosine similarity between adjacent 30-second windows\n5. Identify topic shifts: similarity drops below threshold (tune on sample data, e.g., < 0.7) + pause > 2s\n6. Candidate cuts: segments 3-15 min (180,000-900,000 ms)\n7. Reject if:\n   - Starts mid-sentence (check first word timestamp vs sentence start)\n   - Contains context-dependence phrases: use LLM (Claude) to check first 3 sentences for \"as we said\", \"earlier\", \"that\", \"this\", pronouns without antecedents. Prompt: \"Does this text depend on earlier context? Answer yes/no and explain briefly.\"\n8. INSERT approved segments with start_ms, end_ms, duration_ms, title (first sentence or LLM-generated summary), review_status='pending'\nTarget: 8-12 segments per 60-min episode.",
+        "testStrategy": "Segment 10 test episodes. Manually review 20 random segment starts: verify no mid-sentence cuts and no obvious context dependence. Check segment length distribution (should be 3-15 min). Measure segmentation time (target < 5 min per episode). Test edge cases: very short episode (< 3 min), single-topic episode.",
+        "priority": "high",
+        "dependencies": [
+          "4"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 6,
+        "title": "Segment enrichment: topics, entities, embeddings, flags, audio quality, and pace",
+        "description": "Enrich segments with topics, entities, transcript embedding, explicit-language flag, needs-visuals flag, audio quality score, loudness, and speaking pace (wpm).",
+        "details": "Python worker. For each segment with review_status='pending':\n1. **Topics & entities:** LLM (Claude) analyzes transcript excerpt (first + middle + last 100 words). Prompt: \"Extract 2-5 topics and key entities from this podcast segment. Return JSON: {topics: [str], entities: [{name, type}]}\". Store in segments.topics (text[]) and segments.entities (jsonb).\n2. **Transcript embedding:** Compute mean-pooled sentence embedding of full transcript using sentence-transformers (same model as segmentation). Store in segments.embedding (vector).\n3. **Explicit language:** Regex or profanity library (e.g., better-profanity) on transcript. Set segments.explicit = true if found.\n4. **Needs visuals:** LLM prompt: \"Does this audio rely on visuals (charts, slides, video)? Answer yes/no and quote evidence.\" Parse response, set segments.needs_visuals = true if yes. Exclude these segments from feed.\n5. **Audio quality:** Download segment audio (extract from episode audio using start_ms/end_ms with ffmpeg), compute SNR or use audio quality model (e.g., NISQA). Store segments.quality_score (0-1).\n6. **Loudness:** Measure integrated loudness (EBU R128) with ffmpeg ebur128 filter. Store segments.loudness_lufs.\n7. **Pace:** Count words in transcript, divide by duration_ms to get wpm. Store segments.pace_wpm.\n8. **Cut quality:** LLM rates segment boundaries (0-1 score). Prompt: \"Rate the quality of this segment start and end (0=abrupt/confusing, 1=natural). Start: [first 50 words]. End: [last 50 words].\" Store segments.cut_quality_score.\nBatch process, cache LLM responses.",
+        "testStrategy": "Enrich 20 test segments. Manually verify: topics/entities match content (spot-check 5), explicit flag catches profanity (test with known explicit episode), needs-visuals flag catches \"as you can see\" (inject test case), quality_score and loudness_lufs are reasonable (compare 3 segments), pace_wpm is 120-180 for normal speech. Measure enrichment time (target < 2 min per segment).",
+        "priority": "high",
+        "dependencies": [
+          "5"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 7,
+        "title": "Automated policy/safety checks and human review queue",
+        "description": "Implement automated safety checks (hate speech, misinformation flags) and a simple human review tool for flagged segments and top shows.",
+        "details": "Automated checks (Python worker):\n1. Run transcript through content moderation API (e.g., OpenAI Moderation API or Perspective API) for hate speech, violence, self-harm.\n2. Flag segments with moderation score > threshold for human review.\n3. Flag all segments from top_show=true shows for human review (quality assurance).\n4. Auto-approve segments that pass all checks and are not from top shows: UPDATE segments SET review_status='approved', pool='test'.\n\nHuman review tool (FastAPI admin routes + simple HTML UI):\n- GET /admin/review-queue: list segments WHERE review_status='pending' ORDER BY (top_show DESC, created_at)\n- Show: title, transcript excerpt, topics, flags, audio player\n- POST /admin/segments/{id}/review: {decision: approved|rejected, notes}\n- Approved segments enter pool='test' (graduation to 'main' happens later based on metrics).\n- Rejected segments are excluded from feed.\n\nStore review decisions in segments table (review_status, reviewed_by, reviewed_at, review_notes).",
+        "testStrategy": "Run automated checks on 50 segments including known policy-violating content (test with synthetic examples). Verify flagging works. Test review UI: load queue, play audio, approve/reject 5 segments. Check that approved segments have review_status='approved' and pool='test'. Verify rejected segments don't appear in feed API.",
+        "priority": "medium",
+        "dependencies": [
+          "6"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 8,
+        "title": "Spoken intro script generation and TTS synthesis",
+        "description": "Generate 3-5 second spoken intro scripts for each segment (show name, topic, length) and synthesize with TTS, storing audio URL in segments.intro_audio_url.",
+        "details": "Python worker. For each segment WHERE review_status='approved' AND intro_audio_url IS NULL:\n1. **Script generation:** LLM (Claude) prompt: \"Write a 3-5 second spoken intro for this podcast segment. Format: '[Show name]: [topic], [length] minutes.' Example: 'How I Built This: the founding of Airbnb, 8 minutes.' Segment title: {title}, topics: {topics}, duration: {duration_ms}.\" Store in segments.intro_text.\n2. **TTS synthesis:** Use TTS API (e.g., ElevenLabs, Google Cloud TTS, or open-source Coqui TTS) with a clear, neutral voice. Generate audio file (MP3 or Opus).\n3. Upload to MinIO/S3 at path `intros/{segment_id}.opus`.\n4. Store URL in segments.intro_audio_url.\n5. Measure intro duration; reject if > 7 seconds (re-generate with stricter prompt).\nBatch process. Cache TTS for identical scripts.",
+        "testStrategy": "Generate intros for 20 segments. Listen to 10 random intros: verify clarity, duration 3-5s, correct show/topic/length. Test TTS with special characters (apostrophes, numbers). Measure generation time (target < 10s per intro). Verify intro_audio_url is accessible and plays correctly.",
+        "priority": "medium",
+        "dependencies": [
+          "7"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 9,
+        "title": "Audio transcoding, loudness normalization, and CDN upload",
+        "description": "Transcode segment audio to Opus 32-64 kbps, normalize loudness to EBU R128 -16 LUFS, upload to MinIO/S3 with CDN, and store URL in segments.audio_url.",
+        "details": "Python worker using ffmpeg. For each segment WHERE review_status='approved' AND audio_url IS NULL:\n1. Extract segment audio from episode audio: `ffmpeg -i {episode_audio_url} -ss {start_ms/1000} -t {duration_ms/1000} -c copy temp.m4a`\n2. Normalize loudness: `ffmpeg -i temp.m4a -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 -ac 1 -c:a libopus -b:a 48k output.opus` (EBU R128 target -16 LUFS)\n3. Upload to MinIO/S3 at path `segments/{segment_id}.opus`\n4. Store URL in segments.audio_url\n5. Delete temp files\nBatch process. Verify output file size (target ~360 KB per minute at 48 kbps).",
+        "testStrategy": "Transcode 10 segments. Measure loudness of output files with ffmpeg ebur128 (should be -16 LUFS ±1). Check file size and bitrate (ffprobe). Play in browser and mobile to verify Opus compatibility. Test with edge cases: very quiet episode, very loud episode, stereo vs mono source. Measure processing time (target < 0.5x real-time).",
+        "priority": "medium",
+        "dependencies": [
+          "8"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 10,
+        "title": "Segment embedding indexing in pgvector for ANN retrieval",
+        "description": "Index segment embeddings in Postgres pgvector with HNSW for fast approximate nearest neighbor retrieval by listener embeddings.",
+        "details": "After segments are published (audio_url populated), ensure segments.embedding is indexed:\n1. Create HNSW index if not exists: `CREATE INDEX ON segments USING hnsw (embedding vector_cosine_ops);` (cosine distance)\n2. Tune HNSW parameters: m=16, ef_construction=64 for prototype (adjust based on recall/latency trade-off)\n3. Worker or migration to backfill embeddings for existing segments if needed\n4. Test retrieval query: `SELECT id, title, embedding <=> '[...]' AS distance FROM segments WHERE review_status='approved' AND pool IN ('test', 'main') ORDER BY distance LIMIT 50;` (target < 50ms p95)\nFor scale (>1M segments), plan migration to dedicated ANN system (Qdrant, Milvus, or Pinecone) in Phase 3.",
+        "testStrategy": "Insert 1000 test segments with random embeddings. Create HNSW index. Run 100 ANN queries with random query vectors, measure latency (target p95 < 50ms). Verify recall: compare HNSW results to exact brute-force search on 100-segment subset (recall should be > 0.9 at k=50). Test index build time on 10k segments.",
+        "priority": "medium",
+        "dependencies": [
+          "9"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 11,
+        "title": "Seed catalog: batch backfill 500 episodes from 50 shows",
+        "description": "Create tooling to seed the database with 50 podcast shows and backfill 500 episodes through the full ingestion pipeline to produce a usable candidate pool.",
+        "details": "Python script or CLI tool:\n1. Curate list of 50 podcast shows (mix of popular and niche, covering ~20 topics: business, science, history, news, etc.). Verify rights_allows_segmentation=true (check RSS license tags or contact publishers).\n2. INSERT shows into database with rss_url, title, publisher, rights_allows_segmentation=true, explicit flag, top_show flag (mark 10 as top shows for review).\n3. Trigger RSS ingestion worker for all 50 shows.\n4. Monitor pipeline: episodes -> transcripts -> segments -> enrichment -> review -> intros -> publish.\n5. Target: 500 episodes -> ~4000-6000 segments (assuming 8-12 segments per episode).\n6. Provide progress dashboard: episodes ingested, transcribed, segmented, reviewed, published.\n7. Handle failures: retry logic, manual intervention for stuck jobs.\nRun in staging environment first. Estimate time: 2-4 days for full pipeline (parallelized).",
+        "testStrategy": "Run seed script. Verify 50 shows and ~500 episodes in database. Check pipeline completion: all episodes have transcript_status='done', all segments have review_status='approved' or 'rejected', all approved segments have audio_url and intro_audio_url. Query segments WHERE pool IN ('test', 'main') - should have 3000+ segments. Spot-check 10 random segments: play audio and intro, verify metadata.",
+        "priority": "high",
+        "dependencies": [
+          "10"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 12,
+        "title": "FastAPI backend: authentication (sign-up, sign-in)",
+        "description": "Implement user authentication with email/password and Sign in with Apple/Google OAuth, issuing JWT tokens for API access.",
+        "details": "FastAPI routes in services/api:\n- POST /auth/signup: {email, password} -> hash password (bcrypt), INSERT user, return JWT\n- POST /auth/signin: {email, password} -> verify password, return JWT\n- POST /auth/oauth/apple: {id_token} -> verify Apple token, upsert user by auth_id, return JWT\n- POST /auth/oauth/google: {id_token} -> verify Google token, upsert user by auth_id, return JWT\nUse PyJWT for token generation (HS256, 7-day expiry). Store user with auth_provider (email|apple|google), auth_id (email or OAuth sub), created_at, family_mode=false, onboarding_completed=false.\nMiddleware: verify JWT on protected routes, attach user_id to request context.\nPassword requirements: min 8 chars. Rate limit: 5 attempts per email per 15 min.",
+        "testStrategy": "Test signup with valid/invalid emails and passwords. Test signin with correct/incorrect credentials. Mock Apple/Google OAuth token verification (use test tokens). Verify JWT is returned and can be decoded. Test protected route with valid/invalid/expired tokens. Check rate limiting with 6 rapid signin attempts.",
+        "priority": "high",
+        "dependencies": [
+          "2"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 13,
+        "title": "FastAPI backend: topics and onboarding endpoints",
+        "description": "Implement GET /topics to list ~20 top-level topics and POST /onboarding to save user interests, import OPML subscriptions, and set family mode.",
+        "details": "Routes:\n- GET /topics: return list of topics (id, name, parent_id) from topics table. Seed topics table with ~20 top-level topics: Business, Technology, Science, History, News, Politics, Health, Sports, Arts, Comedy, True Crime, Education, Self-Improvement, Parenting, Finance, Environment, Philosophy, Psychology, Society, Culture.\n- POST /onboarding: {topic_ids: [int], opml_file?: File, family_mode: bool}\n  1. Validate user is authenticated\n  2. INSERT user_interests (user_id, topic_id, weight=1.0, source='onboarding') for each topic_id\n  3. If opml_file provided: parse OPML (XML), extract RSS feed URLs, match against shows table by rss_url, INSERT user_interests for matched shows' topics (weight=0.5, source='onboarding')\n  4. UPDATE users SET family_mode={family_mode}, onboarding_completed=true\n  5. Return success\nOPML parsing: use xml.etree or feedparser. Handle malformed OPML gracefully.",
+        "testStrategy": "Seed topics table. GET /topics and verify 20 topics returned. POST /onboarding with 3 topic_ids, verify user_interests rows created. Test OPML import with sample file (5 feeds), verify interests created for matched shows. Test family_mode toggle. Test without authentication (should 401). Test with invalid topic_ids (should 400).",
+        "priority": "high",
+        "dependencies": [
+          "12"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 14,
+        "title": "FastAPI backend: drive session management (start, end, intent)",
+        "description": "Implement POST /sessions to start a drive session and PATCH /sessions/{id} to end session or set session intent topic.",
+        "details": "Routes:\n- POST /sessions: {expected_duration_ms?: int, route_type?: str} -> INSERT drive_sessions (user_id, started_at=now, expected_duration_ms, route_type), return session_id\n- PATCH /sessions/{id}: {ended_at?: timestamp, session_intent_topic?: str} -> UPDATE drive_sessions SET ended_at={ended_at}, session_intent_topic={session_intent_topic} WHERE id={id} AND user_id={user_id}\n- GET /sessions/{id}: return session details (for debugging)\nValidate user owns session. Route_type examples: 'commute', 'trip', 'delivery'. Session_intent_topic set by \"Play something about <topic>\" voice command.",
+        "testStrategy": "POST /sessions, verify session created with started_at. PATCH to set ended_at, verify updated. PATCH to set session_intent_topic, verify updated. Test with non-existent session_id (should 404). Test with another user's session_id (should 403). Query drive_sessions table to confirm data.",
+        "priority": "high",
+        "dependencies": [
+          "12"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 15,
+        "title": "FastAPI backend: event logging endpoint with batching and idempotency",
+        "description": "Implement POST /events to accept batched playback events (play, skip, complete, voice commands) with offline tolerance and idempotent event IDs.",
+        "details": "Route:\n- POST /events: {events: [{id: uuid, session_id, segment_id, type, position_ms, seconds_played, vehicle_moving, ts, metadata}]}\n  1. Validate user is authenticated and owns session_id\n  2. For each event: INSERT playback_events ON CONFLICT (id) DO NOTHING (idempotency)\n  3. Enrich: set user_id from session, validate segment_id exists\n  4. Publish to Redis Stream for online processing: XADD events:stream * event_json\n  5. Return {accepted: count}\nEvent types: shown, intro_heard, play, skip, complete, rewind, voice_command, not_for_me, more_like_this, keep_going, save, survey_answer.\nHandle large batches (up to 100 events). Rate limit: 1000 events per user per hour.",
+        "testStrategy": "POST /events with 10 events, verify all inserted. POST same events again (same IDs), verify no duplicates (idempotency). Check Redis Stream has 10 entries (XLEN events:stream). Test with invalid session_id (should 400). Test with 101 events (should 400 or paginate). Test event types and metadata fields.",
+        "priority": "high",
+        "dependencies": [
+          "14"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 16,
+        "title": "Simple retrieval and heuristic ranker for feed API",
+        "description": "Implement candidate retrieval (ANN by listener embedding, popular, subscriptions, exploration) and heuristic value formula using onboarding interests and session skips.",
+        "details": "Python ranking module in services/ranking. Feed generation:\n1. **Listener embedding:** If user has playback history, compute listener embedding as mean of completed segment embeddings (weight by seconds_played). Else, use mean of onboarding topic embeddings (compute topic embeddings as mean of segments in that topic). Store in listener_embeddings table.\n2. **Retrieval sources (fetch 200 candidates total):**\n   - ANN: query pgvector with listener embedding, top 100 by cosine similarity\n   - Popular: top 50 segments by listen_count WHERE pool='main' (or 'test' if main is empty)\n   - Subscriptions: segments from shows user has in user_interests (via OPML), top 30 by published_at\n   - Exploration: random 20 segments from pool='test' OR segments with listen_count < 1000\n3. **Heuristic scoring:** For each candidate, compute score:\n   - topic_match = max(cosine_similarity(segment.embedding, user_interest.embedding) * user_interest.weight) for user's interests\n   - session_skip_penalty = -1.0 if segment.topics overlap with skipped topics this session (from playback_events WHERE session_id AND type='skip')\n   - not_for_me_penalty = -10.0 if segment.show_id or topics in user's \"not for me\" list (from playback_events WHERE type='not_for_me')\n   - freshness_bonus = 0.1 if published_at > 7 days ago\n   - score = topic_match + session_skip_penalty + not_for_me_penalty + freshness_bonus + 0.5 * (listen_count / 1000)\n4. **Rerank rules:**\n   - Remove duplicates (same segment_id)\n   - No two consecutive segments from same show_id\n   - Topic diversity: no more than 2 segments from same primary topic in top 10\n   - Family mode filter: if user.family_mode=true, exclude segments WHERE explicit=true\n   - Exclude segments WHERE needs_visuals=true\n5. **Exploration injection:** Replace 1 in 6 slots (positions 3, 9, 15, ...) with exploration candidates\n6. Return top 10 segments with metadata (id, title, show, topics, duration_ms, audio_url, intro_audio_url, embedding for on-device rerank)\nCache listener embedding for 5 min.",
+        "testStrategy": "Create test user with 3 onboarding interests. Generate feed, verify 10 segments returned. Check retrieval sources are mixed (ANN, popular, exploration). Verify no two consecutive segments from same show. Test session skip: skip a segment, generate feed again, verify skipped topic is down-ranked. Test \"not for me\": mark segment, verify it and similar segments excluded. Test family mode: enable, verify no explicit segments. Measure feed generation latency (target < 300ms p95).",
+        "priority": "high",
+        "dependencies": [
+          "10",
+          "13",
+          "15"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 17,
+        "title": "FastAPI backend: feed API endpoint",
+        "description": "Implement GET /feed to return next ranked batch of 10 segments with audio URLs, intro URLs, and metadata, using the simple ranker.",
+        "details": "Route:\n- GET /feed?session_id={uuid}&exclude={segment_id,segment_id,...}&limit=10\n  1. Validate user is authenticated and owns session_id\n  2. Parse exclude list (segments already in client cache)\n  3. Call ranking module to generate feed (pass user_id, session_id, exclude list)\n  4. Return JSON: {segments: [{id, title, show_name, topics, duration_ms, audio_url, intro_audio_url, embedding (base64 or array)}]}\n  5. Log feed generation event (for metrics)\nDefault limit=10, max limit=20. Cache feed per (user_id, session_id) for 60s to avoid redundant computation if client retries.",
+        "testStrategy": "GET /feed with valid session_id, verify 10 segments returned with all fields. Test exclude parameter: generate feed, exclude 5 segment_ids, verify they're not in next feed. Test limit parameter. Test without session_id (should 400). Test with ended session (should still work for library use). Measure response time (target < 300ms p95). Test with new user (cold start, should return popular feed).",
+        "priority": "high",
+        "dependencies": [
+          "16"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 18,
+        "title": "FastAPI backend: keep-going and library endpoints",
+        "description": "Implement GET /episodes/{id}/continue to stream full episode from segment end, and GET/POST/DELETE /library for saved episodes.",
+        "details": "Routes:\n- GET /episodes/{id}/continue?from_ms={int}: return episode metadata (title, show, audio_url, duration_ms) and playback start position (from_ms). Client uses this to play full episode.\n- GET /library: return list of library_items (episode_id, title, show, position_ms, saved_at) for user, ordered by saved_at DESC\n- POST /library: {episode_id, position_ms?} -> INSERT library_items (user_id, episode_id, position_ms, saved_at=now) ON CONFLICT (user_id, episode_id) DO UPDATE SET position_ms={position_ms}\n- DELETE /library/{episode_id}: DELETE library_items WHERE user_id={user_id} AND episode_id={episode_id}\n- PATCH /library/{episode_id}: {position_ms} -> UPDATE library_items SET position_ms={position_ms}\nValidate episode_id exists. Return 404 if not found.",
+        "testStrategy": "POST /library with episode_id, verify library_item created. GET /library, verify episode listed. PATCH position_ms, verify updated. DELETE, verify removed. GET /episodes/{id}/continue, verify correct audio_url and metadata returned. Test with non-existent episode_id (should 404). Test with another user's library (should not see items).",
+        "priority": "medium",
+        "dependencies": [
+          "12"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 19,
+        "title": "React Native mobile app: project setup and navigation structure",
+        "description": "Initialize React Native TypeScript project with navigation (onboarding, feed player, library, settings) and basic UI scaffolding.",
+        "details": "Create React Native project in apps/mobile:\n- npx react-native init PodTok --template react-native-template-typescript\n- Install dependencies: @react-navigation/native, @react-navigation/stack, react-native-track-player (audio playback), @react-native-async-storage/async-storage (local storage), axios (API calls)\n- Navigation structure:\n  * Auth stack: SignIn, SignUp\n  * Onboarding stack: TopicSelection, OPMLImport, FamilyMode\n  * Main stack (bottom tabs): Feed (now playing), Library, Settings\n- Create placeholder screens for each\n- Set up API client with base URL (from env) and JWT token interceptor (read from AsyncStorage)\n- Theme: dark mode optimized for car use (high contrast, large touch targets)\n- Configure iOS and Android build settings (bundle IDs, permissions)",
+        "testStrategy": "Run app on iOS simulator and Android emulator. Verify navigation between screens. Test auth flow: sign up -> onboarding -> main app. Check AsyncStorage stores JWT. Verify API client attaches Authorization header. Test dark theme rendering.",
+        "priority": "high",
+        "dependencies": [
+          "1"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 20,
+        "title": "Mobile app: onboarding flow (topic selection, OPML import, family mode)",
+        "description": "Build onboarding screens for selecting 3+ interests from 20 topics, optionally importing podcast subscriptions via OPML, and toggling family mode.",
+        "details": "Screens:\n1. **TopicSelection:** Fetch GET /topics, display as grid of cards (icons + names). Multi-select, require min 3. \"Next\" button.\n2. **OPMLImport (optional):** \"Import your podcast subscriptions\" with file picker (react-native-document-picker). Upload to POST /onboarding. \"Skip\" button.\n3. **FamilyMode:** Toggle switch \"Enable family mode (filter explicit content)\". \"Finish\" button.\n4. On finish: POST /onboarding with selected topic_ids, opml_file, family_mode. Navigate to main app.\n5. Store onboarding_completed=true locally.\nAllow skipping entire onboarding (\"Start listening\" button on first screen) -> POST /onboarding with empty data, user gets popular feed.\nUI: large touch targets (min 44x44 pt), clear labels, progress indicator (1/3, 2/3, 3/3).",
+        "testStrategy": "Complete onboarding with 3 topics, verify POST /onboarding called with correct data. Test OPML import with sample file. Test family mode toggle. Test skip onboarding, verify user can access feed. Test back navigation. Verify onboarding doesn't show again after completion (check AsyncStorage flag).",
+        "priority": "high",
+        "dependencies": [
+          "19",
+          "13"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 21,
+        "title": "Mobile app: feed player with spoken intros, controls, and background audio",
+        "description": "Build feed player screen that plays intro + segment audio, with skip/back/not-for-me/more-like-this/keep-going/save/what-is-this controls, background playback, and event logging.",
+        "details": "Use react-native-track-player for audio playback. Screen:\n1. **Now playing UI:** Show current segment title, show name, artwork (show logo), progress bar, duration. Large play/pause button (center), skip (right), back (left).\n2. **Playback flow:**\n   - Fetch GET /feed?session_id={current_session}&limit=10 on session start\n   - Queue first segment: play intro_audio_url, then audio_url\n   - Log events: shown (when segment queued), intro_heard (when intro finishes), play (every 10s with position_ms and seconds_played)\n   - On skip: log skip event with position_ms, load next segment from queue\n   - On segment end: log complete event (if played >= 90%), auto-play next segment\n3. **Controls (buttons below player):**\n   - Skip (or steering-wheel next): next segment\n   - Back (or steering-wheel prev): rewind 15s; if at start, go to previous segment\n   - Not for me (double-press skip or button): log not_for_me event, skip\n   - More like this (button): log more_like_this event, continue playing\n   - Keep going (button, shown at segment end): log keep_going event, fetch GET /episodes/{id}/continue, play full episode\n   - Save (button): log save event, POST /library\n   - What is this (button): replay intro_audio_url\n4. **Background audio:** Configure react-native-track-player for background playback (iOS: audio background mode, Android: foreground service with notification).\n5. **Queue management:** Prefetch next 3 segments (download audio to cache). When queue has < 3 items, fetch next batch from GET /feed.\n6. **Event batching:** Store events in AsyncStorage, upload POST /events every 30s or on app background.\nUI: minimal while moving (detected via react-native-geolocation or assume always moving in v1), full controls when parked.",
+        "testStrategy": "Play a segment, verify intro plays first, then segment audio. Test skip, verify next segment loads. Test back (rewind 15s, then previous segment). Test not-for-me (double-press skip). Test more-like-this, keep-going, save, what-is-this buttons. Verify events logged locally and uploaded. Test background playback (lock screen, switch apps). Test queue prefetch (play 3 segments, verify 4th is cached). Test offline playback (disable network, play cached segments).",
+        "priority": "high",
+        "dependencies": [
+          "20",
+          "17",
+          "15"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 22,
+        "title": "Mobile app: on-device queue reranking after skips",
+        "description": "Implement on-device reranking of cached queue after each skip, dropping items similar to skipped segment in embedding space.",
+        "details": "After a skip event:\n1. Get skipped segment's embedding (returned in GET /feed response)\n2. For each segment in local queue (next 3-5 items), compute cosine similarity to skipped embedding\n3. If similarity > 0.8 (tune threshold), move segment to end of queue or drop it\n4. Re-sort remaining queue by original rank\n5. Prefetch next segment if queue is now < 3 items\nUse a lightweight vector math library (e.g., ml-matrix or custom dot product function in JS). Embeddings are 384 or 768 floats (1.5-3 KB per segment, acceptable for mobile).\nThis provides instant adaptation (< 1s) before server-side rerank.",
+        "testStrategy": "Load queue with 5 segments, including 2 similar to first segment (high cosine similarity). Skip first segment. Verify similar segments are moved to end or dropped. Verify next segment played is dissimilar. Test with various similarity thresholds. Measure rerank time (target < 100ms). Test edge case: skip all segments in queue (should fetch new batch).",
+        "priority": "medium",
+        "dependencies": [
+          "21"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 23,
+        "title": "Mobile app: library screen and settings",
+        "description": "Build library screen to browse saved episodes and resume playback, and settings screen for interests, family mode, and account management.",
+        "details": "**Library screen:**\n- Fetch GET /library, display list of saved episodes (title, show, thumbnail, progress bar if position_ms > 0)\n- Tap episode: play from position_ms (use react-native-track-player, load full episode audio_url)\n- Swipe to delete: DELETE /library/{episode_id}\n- Pull to refresh\n\n**Settings screen:**\n- **Interests:** Show selected topics (from user_interests), allow add/remove (POST /onboarding to update)\n- **Family mode:** Toggle switch (PATCH /users/{id} to update family_mode)\n- **Account:** Display email, sign out (clear AsyncStorage, navigate to auth)\n- **About:** App version, privacy policy link, terms of service link\n- **Debug (dev only):** Clear cache, reset onboarding, view logs\n\nUI: standard list views, large touch targets.",
+        "testStrategy": "Navigate to library, verify saved episodes listed. Tap episode, verify playback starts at saved position. Delete episode, verify removed. Navigate to settings, toggle family mode, verify updated on server. Add/remove interests, verify updated. Sign out, verify navigates to auth and clears token. Test with empty library.",
+        "priority": "medium",
+        "dependencies": [
+          "21",
+          "18"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 24,
+        "title": "Analytics pipeline: compute v1 success metrics from events",
+        "description": "Build analytics worker to compute satisfied minutes per drive, early-skip rate, completion rate, time to first completion, and other v1 metrics from playback events.",
+        "details": "Python worker (services/ranking or separate analytics service). Reads from Redis Stream events:stream or Postgres playback_events table. Compute metrics:\n1. **Satisfied minutes per drive:** For each session, sum seconds_played for segments WHERE (type='complete' OR seconds_played >= 0.9*duration_ms) AND NOT EXISTS (type='not_for_me' OR type='skip' WHERE seconds_played < 30). Divide by 60.\n2. **Early-skip rate:** Count(type='skip' WHERE seconds_played < 15) / Count(type='shown')\n3. **Completion rate:** Count(type='complete' OR seconds_played >= 0.9*duration_ms) / Count(type='shown')\n4. **Time to first completion:** For each session, find first segment with type='complete', count segments shown before it. Average across sessions.\n5. **Week-4 retention:** Count distinct users with a session in week 4 after signup / count users who signed up 4 weeks ago.\n6. **Screen touches while moving:** Count touch events (from mobile analytics, not in playback_events) WHERE vehicle_moving=true. Divide by drive hours.\n7. **Voice command success:** Count voice_command events WHERE metadata.success=true / Count voice_command events. (Requires mobile app to log success flag.)\nStore aggregated metrics in a metrics table (date, metric_name, value) or time-series DB (InfluxDB, Prometheus). Update daily.\nBuild simple dashboard (Grafana or custom web UI) to visualize metrics.",
+        "testStrategy": "Generate synthetic playback events for 10 sessions (mix of skips, completes, not-for-me). Run analytics worker. Verify metrics computed correctly (manually calculate expected values for 2 sessions). Test edge cases: session with no completes, session with all skips, empty session. Verify metrics table populated. View dashboard, check charts render.",
+        "priority": "medium",
+        "dependencies": [
+          "15"
+        ],
+        "status": "pending",
+        "subtasks": []
+      },
+      {
+        "id": 25,
+        "title": "End-to-end integration test: full user journey from signup to feed playback",
+        "description": "Create automated end-to-end test covering signup, onboarding, session start, feed fetch, segment playback, skip, and event logging.",
+        "details": "Integration test (Python with pytest + requests, or mobile E2E with Detox/Appium):\n1. **Signup:** POST /auth/signup with test email/password, verify JWT returned\n2. **Onboarding:** GET /topics, POST /onboarding with 3 topic_ids and family_mode=false, verify success\n3. **Session start:** POST /sessions, verify session_id returned\n4. **Feed fetch:** GET /feed?session_id={id}&limit=10, verify 10 segments returned with audio_url and intro_audio_url\n5. **Playback simulation:** For first segment, log events: shown, intro_heard, play (position_ms=0, seconds_played=10), skip (position_ms=10000, seconds_played=10). POST /events.\n6. **Feed refetch:** GET /feed?session_id={id}&exclude={first_segment_id}, verify different segments returned (adaptation)\n7. **Completion:** Log complete event for second segment (seconds_played=0.95*duration_ms). POST /events.\n8. **Library:** POST /library with second segment's episode_id, GET /library, verify episode listed\n9. **Metrics:** Query metrics table or run analytics worker, verify satisfied minutes > 0, early-skip rate computed\n10. **Cleanup:** Delete test user and data\nRun in CI on every commit. Use test database (docker-compose test environment).",
+        "testStrategy": "Run E2E test in CI. Verify all steps pass. Check logs for errors. Test with different user scenarios (cold start, returning user, family mode). Measure test duration (target < 2 min). Test failure cases: invalid JWT, missing segment, network error (should handle gracefully).",
+        "priority": "medium",
+        "dependencies": [
+          "21",
+          "24"
+        ],
+        "status": "pending",
+        "subtasks": []
+      }
+    ],
+    "metadata": {
+      "version": "1.0.0",
+      "lastModified": "2026-11-29T00:34:14.266Z",
+      "taskCount": 25,
+      "completedCount": 3,
+      "tags": [
+        "master"
+      ],
+      "created": "2026-11-29T00:34:16.486Z",
+      "description": "Tasks for master context"
+    }
+  }
+}

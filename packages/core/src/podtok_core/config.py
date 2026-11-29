@@ -1,0 +1,44 @@
+"""Environment-driven settings shared by every pod_tok Python service.
+
+Values come from environment variables, falling back to the repo-root `.env` file.
+See `.env.example` for the full list.
+"""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# packages/core/src/podtok_core/config.py -> repo root is four parents up.
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=_REPO_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    env: str = "local"
+
+    # Postgres (with pgvector)
+    database_url: str = "postgresql+psycopg://podtok:podtok@localhost:5432/podtok"
+
+    # Redis (online features, event streams, job queue)
+    redis_url: str = "redis://localhost:6379/0"
+
+    # S3-compatible object storage (SeaweedFS locally)
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_access_key: str = "podtok"
+    s3_secret_key: str = "podtok-secret"
+    s3_bucket_audio: str = "podtok-audio"
+    s3_public_base_url: str = "http://localhost:9000/podtok-audio"
+
+    # AI providers
+    anthropic_api_key: str | None = None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

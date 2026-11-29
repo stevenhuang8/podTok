@@ -1,0 +1,45 @@
+COMPOSE := docker compose -f infra/docker-compose.yml
+
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration
+
+up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
+	$(COMPOSE) up -d --wait
+
+down:          ## Stop local infrastructure (keeps data)
+	$(COMPOSE) down
+
+reset-infra:   ## Stop infrastructure and delete all local data volumes
+	$(COMPOSE) down -v
+
+ps:
+	$(COMPOSE) ps
+
+sync:          ## Install all Python packages into .venv
+	uv sync --all-packages
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+
+format:
+	uv run ruff check --fix .
+	uv run ruff format .
+
+test:
+	uv run pytest
+
+api:           ## Run the API with auto-reload on :8000
+	uv run uvicorn podtok_api.main:app --reload --port 8000
+
+check-infra:   ## Verify pgvector, Redis and S3 storage are reachable
+	$(COMPOSE) exec -T postgres psql -U podtok -d podtok -tAc "SELECT extname FROM pg_extension WHERE extname='vector'"
+	$(COMPOSE) exec -T redis redis-cli ping
+	curl -fsS -o /dev/null http://localhost:9000/healthz && echo "s3 ok"
+
+ALEMBIC := uv run alembic -c packages/core/alembic.ini
+
+migrate:       ## Apply all database migrations
+	$(ALEMBIC) upgrade head
+
+migration:     ## Autogenerate a migration from model changes: make migration m="add foo"
+	$(ALEMBIC) revision --autogenerate -m "$(m)"

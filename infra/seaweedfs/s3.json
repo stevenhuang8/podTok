@@ -1,0 +1,13 @@
+{
+  "identities": [
+    {
+      "name": "podtok",
+      "credentials": [{ "accessKey": "podtok", "secretKey": "podtok-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "anonymous",
+      "actions": ["Read:podtok-audio"]
+    }
+  ]
+}

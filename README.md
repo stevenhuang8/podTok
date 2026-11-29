@@ -1,0 +1,60 @@
+# pod_tok
+
+A hands-free, audio-only feed for the car: short spoken segments, one after another, ranked
+for the listener and steered with steering-wheel buttons and voice. Product spec:
+[`.taskmaster/docs/prd.md`](.taskmaster/docs/prd.md).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `apps/mobile` | React Native app (phone UI, CarPlay, Android Auto) |
+| `packages/core` | `podtok_core`: shared settings and utilities for the Python services |
+| `services/api` | `podtok_api`: FastAPI backend (auth, onboarding, sessions, feed, events, library, admin) |
+| `services/ingest` | `podtok_ingest`: ingestion workers (RSS → transcribe → segment → enrich → review → intro → publish) |
+| `services/ranking` | `podtok_ranking`: retrieval, scoring and rerank rules |
+| `services/review` | Reserved; review tool lives in the API's admin routes for now |
+| `infra` | `docker-compose.yml` for Postgres 16 + pgvector, Redis and SeaweedFS (S3-compatible) |
+
+## Prerequisites
+
+- Docker
+- [uv](https://docs.astral.sh/uv/) (Python 3.12+ is installed by uv if needed)
+- Node 20+ (for the mobile app and Task Master)
+
+## Setup
+
+```bash
+cp .env.example .env      # then fill in API keys you have
+make up                   # start Postgres, Redis, S3 storage (waits for health checks)
+make check-infra          # verify pgvector, Redis and S3 storage
+make sync                 # install all Python packages into .venv
+make migrate              # create/upgrade the database schema
+make test                 # run every Python test suite
+make api                  # API on http://localhost:8000 (GET /health)
+```
+
+Local services:
+
+| Service | URL | Credentials |
+| --- | --- | --- |
+| Postgres | `localhost:5432`, db `podtok` | `podtok` / `podtok` |
+| Redis | `localhost:6379` | none |
+| S3 API (SeaweedFS) | `http://localhost:9000`, bucket `podtok-audio` (anonymous read) | `podtok` / `podtok-secret` |
+| SeaweedFS filer UI | `http://localhost:8888` | none |
+
+Override host ports with `POSTGRES_PORT`, `REDIS_PORT`, `S3_PORT` and `S3_FILER_UI_PORT`
+if they clash with something already running. `make reset-infra` deletes all local data.
+
+MinIO is not used because it no longer publishes free Docker images; any S3-compatible
+store works through the `S3_*` settings.
+
+## Database
+
+Models live in `packages/core/src/podtok_core/db/models.py`; migrations in
+`packages/core/migrations`. After changing a model run `make migration m="describe change"`,
+review the generated file, then `make migrate`. A test fails if models and migrations drift.
+
+## Tasks
+
+Work is tracked with Task Master: `npx task-master list`, `npx task-master next`.

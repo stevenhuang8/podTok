@@ -1,0 +1,16 @@
+{
+  "name": "podtok",
+  "version": "0.1.0",
+  "private": true,
+  "description": "pod_tok: hands-free, audio-only drive feed",
+  "scripts": {
+    "infra:up": "make up",
+    "infra:down": "make down",
+    "test": "make test",
+    "lint": "make lint"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "task-master-ai": "^0.43.1"
+  }
+}

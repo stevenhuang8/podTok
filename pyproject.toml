@@ -1,0 +1,32 @@
+[project]
+name = "podtok-workspace"
+version = "0.1.0"
+description = "pod_tok monorepo root (uv workspace; not an installable package)"
+requires-python = ">=3.12"
+
+[tool.uv.workspace]
+members = ["packages/*", "services/api", "services/ingest", "services/ranking"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["podtok_core", "podtok_api", "podtok_ingest", "podtok_ranking"]
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["packages", "services"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
