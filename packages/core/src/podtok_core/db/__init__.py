@@ -18,7 +18,7 @@ from podtok_core.db.models import (
     User,
     UserInterest,
 )
-from podtok_core.db.session import get_engine, session_scope
+from podtok_core.db.session import get_engine, new_session, session_scope
 
 __all__ = [
     "EMBEDDING_DIM",
@@ -40,5 +40,6 @@ __all__ = [
     "User",
     "UserInterest",
     "get_engine",
+    "new_session",
     "session_scope",
 ]

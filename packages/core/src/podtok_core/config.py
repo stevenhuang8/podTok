@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     s3_bucket_audio: str = "podtok-audio"
     s3_public_base_url: str = "http://localhost:9000/podtok-audio"
 
+    # API auth. jwt_secret must be set outside ENV=local.
+    jwt_secret: str | None = None
+    jwt_ttl_days: int = 7
+    # Comma-separated OAuth client IDs accepted as the ID token audience.
+    # Apple: the app's bundle ID (and Services ID for web). Google: iOS/Android/web client IDs.
+    apple_client_ids: str = ""
+    google_client_ids: str = ""
+
     # AI providers
     anthropic_api_key: str | None = None
 

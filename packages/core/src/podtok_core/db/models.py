@@ -109,6 +109,8 @@ class User(Base):
     auth_provider: Mapped[str] = mapped_column(String(32), nullable=False)
     auth_id: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str | None] = mapped_column(String(320))
+    # bcrypt hash; set only for auth_provider="email".
+    password_hash: Mapped[str | None] = mapped_column(String(128))
     family_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     onboarding_completed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
