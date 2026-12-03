@@ -56,6 +56,30 @@ services:
     entrypoint: ["/bin/sh", "-c", "echo 's3.bucket.create -name podtok-audio' | weed shell -master=seaweedfs:9333"]
     restart: "no"
 
+  # Metrics dashboard over the daily_metrics table (task 24). Anonymous read-only access is
+  # for local development only; admin login is admin / admin.
+  grafana:
+    image: grafana/grafana-oss:12.0.2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/v1-metrics.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
 volumes:
   postgres-data:
   redis-data:

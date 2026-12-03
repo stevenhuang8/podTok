@@ -13,6 +13,7 @@ for the listener and steered with steering-wheel buttons and voice. Product spec
 | `services/api` | `podtok_api`: FastAPI backend (auth, onboarding, sessions, feed, events, library, admin) |
 | `services/ingest` | `podtok_ingest`: ingestion workers (RSS → transcribe → segment → enrich → review → intro → publish) |
 | `services/ranking` | `podtok_ranking`: retrieval, scoring and rerank rules |
+| `services/analytics` | `podtok_analytics`: daily v1 success metrics (`podtok-analytics compute` / `report`) |
 | `services/review` | Reserved; review tool lives in the API's admin routes for now |
 | `infra` | `docker-compose.yml` for Postgres 16 + pgvector, Redis and SeaweedFS (S3-compatible) |
 
@@ -42,8 +43,9 @@ Local services:
 | Redis | `localhost:6379` | none |
 | S3 API (SeaweedFS) | `http://localhost:9000`, bucket `podtok-audio` (anonymous read) | `podtok` / `podtok-secret` |
 | SeaweedFS filer UI | `http://localhost:8888` | none |
+| Grafana (metrics dashboard) | `http://localhost:3000` | anonymous viewer; `admin` / `admin` |
 
-Override host ports with `POSTGRES_PORT`, `REDIS_PORT`, `S3_PORT` and `S3_FILER_UI_PORT`
+Override host ports with `POSTGRES_PORT`, `REDIS_PORT`, `S3_PORT`, `S3_FILER_UI_PORT` and `GRAFANA_PORT`
 if they clash with something already running. `make reset-infra` deletes all local data.
 
 MinIO is not used because it no longer publishes free Docker images; any S3-compatible
@@ -54,6 +56,13 @@ store works through the `S3_*` settings.
 Models live in `packages/core/src/podtok_core/db/models.py`; migrations in
 `packages/core/migrations`. After changing a model run `make migration m="describe change"`,
 review the generated file, then `make migrate`. A test fails if models and migrations drift.
+
+## Metrics
+
+`make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the
+last 14 days (`DAYS=30 make metrics` to backfill). Run it daily (cron or a scheduler). The
+Grafana dashboard at http://localhost:3000 charts the same table. Edit panels in
+`infra/grafana/generate_dashboard.py` and re-run it.
 
 ## Tasks
 

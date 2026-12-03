@@ -6,7 +6,7 @@ Shared by the API, ingestion workers and ranking jobs. Schema changes go through
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
@@ -15,6 +15,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -400,3 +401,21 @@ class ListenerEmbedding(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class DailyMetric(Base):
+    """One v1 success metric for one UTC day (written by the analytics job)."""
+
+    __tablename__ = "daily_metrics"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    metric: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Null when the metric has no denominator that day (e.g. no voice commands).
+    value: Mapped[float | None] = mapped_column(Float)
+    # Size of the denominator (sessions, shown segments, commands, cohort users, ...).
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (Index("ix_daily_metrics_metric_day", "metric", "day"),)

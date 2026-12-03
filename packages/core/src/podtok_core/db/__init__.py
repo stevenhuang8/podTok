@@ -1,6 +1,7 @@
 from podtok_core.db.models import (
     EMBEDDING_DIM,
     Base,
+    DailyMetric,
     DriveSession,
     Episode,
     EventType,
@@ -25,6 +26,7 @@ from podtok_core.db.session import get_engine, new_session, session_scope
 __all__ = [
     "EMBEDDING_DIM",
     "Base",
+    "DailyMetric",
     "DriveSession",
     "Episode",
     "EventType",

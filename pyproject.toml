@@ -5,7 +5,13 @@ description = "pod_tok monorepo root (uv workspace; not an installable package)"
 requires-python = ">=3.12"
 
 [tool.uv.workspace]
-members = ["packages/*", "services/api", "services/ingest", "services/ranking"]
+members = [
+    "packages/*",
+    "services/analytics",
+    "services/api",
+    "services/ingest",
+    "services/ranking",
+]
 
 [dependency-groups]
 dev = [
@@ -23,7 +29,7 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["podtok_core", "podtok_api", "podtok_ingest", "podtok_ranking"]
+known-first-party = ["podtok_analytics", "podtok_core", "podtok_api", "podtok_ingest", "podtok_ranking"]
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"

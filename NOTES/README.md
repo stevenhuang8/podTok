@@ -1,0 +1,50 @@
+# Implementation notes
+
+One file per Task Master task: what was built, how, and the decisions made along the way.
+Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
+
+| Task | Title | Commit | Notes |
+| --- | --- | --- | --- |
+| 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
+| 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
+| 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
+| 15 | Event logging | `1ccd222` | [task-15-events.md](task-15-events.md) |
+| 18 | Keep-going and library | `f7d533f` | [task-18-keep-going-library.md](task-18-keep-going-library.md) |
+| 24 | Analytics pipeline (v1 metrics) | see git log | [task-24-analytics.md](task-24-analytics.md) |
+
+## Status of the rest (2026-12-02)
+
+- Tasks 1–3 done earlier (`017e6a4`).
+- **Task 4 (transcription) is deferred** pending a speech-to-text choice: (a) hosted API such as
+  Deepgram/AssemblyAI (~$50–130 for the 500-episode backfill, needs a key), (b) local
+  faster-whisper/mlx-whisper + pyannote (free, ~1 day of machine time, needs a Hugging Face
+  token), or (c) a pluggable interface for both. It blocks 5–11 and therefore 16–17.
+- Still unblocked: 24 (analytics) and 19 (mobile app setup).
+
+## Conventions shared by all API tasks
+
+- **Code layout:** routers in `services/api/src/podtok_api/routers/`, shared dependencies in
+  `deps.py` (`DbSession`, `CurrentUser`). Models and migrations live in `packages/core`.
+- **DB sessions:** `get_db` yields one session per request from `podtok_core.db.new_session()`
+  (added in task 12 so the API doesn't reach into a private factory). Routes call
+  `db.commit()` explicitly. Anything left uncommitted is rolled back when the session closes.
+- **Tests:** `services/api/tests/conftest.py` overrides `get_db` with the rolled-back `db`
+  fixture from `podtok_core.testing`. It also swaps in an in-memory rate limiter, an in-memory
+  event publisher, and Apple/Google ID-token verifiers that use an RSA key generated for the
+  test session. `auth_headers` / `other_auth_headers` sign up fresh users. Real Redis is
+  exercised by a few tests that skip when Redis is down.
+- **External services:** anything that talks to Redis or the providers sits behind a FastAPI
+  dependency (`get_rate_limiter`, `get_event_publisher`, `get_oauth_verifiers`) so tests can
+  override it. One process-wide Redis client is shared through `redis_client.get_redis()`.
+- **Dependencies added to `podtok-api`:** `pyjwt[crypto]`, `bcrypt`, `email-validator`,
+  `redis`, `python-multipart`, `defusedxml`.
+- Each task was smoke-tested with uvicorn against the local Docker Postgres and Redis, as
+  well as with pytest.
+
+## Environment issue found
+
+A Homebrew `redis-server` listens on `127.0.0.1:6379` and wins over the Docker port mapping,
+so the API was talking to Homebrew's Redis, not the container. `make check-infra` now runs
+`infra/check_redis_target.py`, which compares the `run_id` of the Redis that `REDIS_URL`
+reaches with the container's, and fails if they differ. To fix it, run
+`brew services stop redis`, or set `REDIS_PORT` and `REDIS_URL` to another port.
