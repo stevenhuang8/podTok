@@ -12,11 +12,13 @@ from podtok_core.db.models import (
     Segment,
     SegmentPool,
     Show,
+    ShowTopic,
     Topic,
     Transcript,
     TranscriptStatus,
     User,
     UserInterest,
+    UserSubscription,
 )
 from podtok_core.db.session import get_engine, new_session, session_scope
 
@@ -34,11 +36,13 @@ __all__ = [
     "Segment",
     "SegmentPool",
     "Show",
+    "ShowTopic",
     "Topic",
     "Transcript",
     "TranscriptStatus",
     "User",
     "UserInterest",
+    "UserSubscription",
     "get_engine",
     "new_session",
     "session_scope",

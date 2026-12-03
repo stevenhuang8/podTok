@@ -22,10 +22,12 @@ from podtok_core.db import (
     Segment,
     SegmentPool,
     Show,
+    ShowTopic,
     Topic,
     Transcript,
     User,
     UserInterest,
+    UserSubscription,
 )
 
 
@@ -60,7 +62,7 @@ def test_pgvector_extension_installed(migrated_engine):
 
 def test_insert_row_in_every_table(db):
     user = User(auth_provider="email", auth_id="a@example.com", email="a@example.com")
-    topic = Topic(slug="science", name="Science")
+    topic = Topic(slug="test-astronomy", name="Astronomy")
     show, episode = _show_with_episode(db)
     db.add_all([user, topic])
     db.flush()
@@ -85,6 +87,8 @@ def test_insert_row_in_every_table(db):
             session,
             LibraryItem(user_id=user.id, episode_id=episode.id),
             ListenerEmbedding(user_id=user.id, vector=_vec(0.5)),
+            ShowTopic(show_id=show.id, topic_id=topic.id),
+            UserSubscription(user_id=user.id, show_id=show.id),
         ]
     )
     db.flush()
@@ -163,3 +167,9 @@ def test_downgrade_removes_everything_then_upgrade_restores(alembic_config, migr
     command.upgrade(alembic_config, "head")
     with migrated_engine.connect() as conn:
         assert "segments" in inspect(conn).get_table_names()
+
+
+def test_top_level_topics_are_seeded(db):
+    slugs = set(db.scalars(select(Topic.slug).where(Topic.parent_id.is_(None))))
+    assert len(slugs) >= 20
+    assert {"business", "science", "true-crime", "comedy"} <= slugs

@@ -186,6 +186,33 @@ class Show(Base):
     episodes: Mapped[list["Episode"]] = relationship(back_populates="show")
 
 
+class ShowTopic(Base):
+    """Which top-level topics a show covers (curated at seeding or inferred from segments)."""
+
+    __tablename__ = "show_topics"
+
+    show_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shows.id", ondelete="CASCADE"), primary_key=True
+    )
+    topic_id: Mapped[int] = mapped_column(
+        ForeignKey("topics.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class UserSubscription(Base):
+    """A show the listener follows, e.g. from OPML import. Feeds the subscriptions source."""
+
+    __tablename__ = "user_subscriptions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    show_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("shows.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+
 class Episode(Base):
     __tablename__ = "episodes"
 
