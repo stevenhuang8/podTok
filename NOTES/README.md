@@ -10,7 +10,8 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
 | 15 | Event logging | `1ccd222` | [task-15-events.md](task-15-events.md) |
 | 18 | Keep-going and library | `f7d533f` | [task-18-keep-going-library.md](task-18-keep-going-library.md) |
-| 24 | Analytics pipeline (v1 metrics) | see git log | [task-24-analytics.md](task-24-analytics.md) |
+| 24 | Analytics pipeline (v1 metrics) | `081f804` | [task-24-analytics.md](task-24-analytics.md) |
+| 19 | Mobile app setup and navigation | see git log | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
 
 ## Status of the rest (2026-12-02)
 
