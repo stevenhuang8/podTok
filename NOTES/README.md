@@ -12,7 +12,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 18 | Keep-going and library | `f7d533f` | [task-18-keep-going-library.md](task-18-keep-going-library.md) |
 | 24 | Analytics pipeline (v1 metrics) | `081f804` | [task-24-analytics.md](task-24-analytics.md) |
 | 19 | Mobile app setup and navigation | `df47519` | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
-| 20 | Mobile onboarding flow | see git log | [task-20-mobile-onboarding.md](task-20-mobile-onboarding.md) |
+| 20 | Mobile onboarding flow | `7d6e204` | [task-20-mobile-onboarding.md](task-20-mobile-onboarding.md) |
 
 ## Status of the rest (2026-12-03)
 
