@@ -72,3 +72,39 @@ export const tokenFor = (user: User) => ({
   expires_in: 604800,
   user,
 });
+
+/**
+ * The fields of a multipart body, by name. Handles React Native's FormData (getParts) and
+ * the standard one (entries), whichever the test environment provides.
+ */
+export function formFields(data: unknown): Record<string, unknown[]> {
+  const out: Record<string, unknown[]> = {};
+  const add = (name: string, value: unknown) => {
+    (out[name] ??= []).push(value);
+  };
+  const form = data as {
+    getParts?: () => Array<{
+      fieldName: string;
+      string?: string;
+      uri?: string;
+      name?: string;
+      type?: string;
+    }>;
+    entries?: () => Iterable<[string, unknown]>;
+  };
+  if (typeof form.getParts === 'function') {
+    for (const part of form.getParts()) {
+      add(
+        part.fieldName,
+        part.uri
+          ? { uri: part.uri, name: part.name, type: part.type }
+          : part.string,
+      );
+    }
+  } else if (typeof form.entries === 'function') {
+    for (const [name, value] of form.entries()) {
+      add(name, value);
+    }
+  }
+  return out;
+}

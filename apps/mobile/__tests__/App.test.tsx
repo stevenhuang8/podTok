@@ -40,6 +40,7 @@ test('signed out users see sign-in', async () => {
 test('sign up -> onboarding -> main app', async () => {
   const requests = fakeApi({
     'POST /auth/signup': () => ({ status: 201, data: tokenFor(newUser) }),
+    'GET /topics': () => ({ status: 200, data: [] }),
     'POST /onboarding': () => ({
       status: 200,
       data: {
@@ -55,16 +56,14 @@ test('sign up -> onboarding -> main app', async () => {
   await signUpThroughUi();
 
   // Onboarding (signed up users have not completed it).
-  expect(await screen.findByText('Pick your topics')).toBeTruthy();
+  expect(await screen.findByLabelText('Step 1 of 3')).toBeTruthy();
   expect(await AsyncStorage.getItem(TOKEN_STORAGE_KEY)).toBe('jwt-token');
   expect(requests[0].data).toEqual({
     email: 'driver@example.com',
     password: 'hunter22!',
   });
 
-  await fireEvent.press(screen.getByText('Next'));
-  await fireEvent.press(await screen.findByText('Next'));
-  await fireEvent.press(await screen.findByTestId('finish'));
+  await fireEvent.press(await screen.findByTestId('skip-onboarding'));
 
   expect(
     await screen.findByText('The drive feed player arrives in task 21.'),

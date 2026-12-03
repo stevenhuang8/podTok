@@ -11,16 +11,37 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 15 | Event logging | `1ccd222` | [task-15-events.md](task-15-events.md) |
 | 18 | Keep-going and library | `f7d533f` | [task-18-keep-going-library.md](task-18-keep-going-library.md) |
 | 24 | Analytics pipeline (v1 metrics) | `081f804` | [task-24-analytics.md](task-24-analytics.md) |
-| 19 | Mobile app setup and navigation | see git log | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
+| 19 | Mobile app setup and navigation | `df47519` | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
+| 20 | Mobile onboarding flow | see git log | [task-20-mobile-onboarding.md](task-20-mobile-onboarding.md) |
 
-## Status of the rest (2026-12-02)
+## Status of the rest (2026-12-03)
 
-- Tasks 1–3 done earlier (`017e6a4`).
-- **Task 4 (transcription) is deferred** pending a speech-to-text choice: (a) hosted API such as
-  Deepgram/AssemblyAI (~$50–130 for the 500-episode backfill, needs a key), (b) local
-  faster-whisper/mlx-whisper + pyannote (free, ~1 day of machine time, needs a Hugging Face
-  token), or (c) a pluggable interface for both. It blocks 5–11 and therefore 16–17.
-- Still unblocked: 24 (analytics) and 19 (mobile app setup).
+- Tasks 1–3 were done earlier (`017e6a4`).
+- **Nothing else can be started.** `task-master next` finds no eligible task. Every
+  remaining task waits, directly or indirectly, on **task 4 (transcription)**, which is
+  deferred until a speech-to-text option is chosen:
+  - (a) a hosted API such as Deepgram/AssemblyAI (~$50–130 for the 500-episode backfill,
+    needs a key);
+  - (b) local faster-whisper/mlx-whisper + pyannote (free, ~1 day of machine time, needs a
+    Hugging Face token);
+  - (c) a pluggable interface supporting both.
+- **What waits on task 4:**
+  - 5–11: the content pipeline;
+  - 16 (ranker) and 17 (feed API), which need indexed segments;
+  - 21 (feed player), which needs 17;
+  - 22 and 23, which need 21;
+  - 25 (end-to-end test), which needs 21.
+- **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
+  CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
+
+## Conventions for the mobile app
+
+- Standalone npm project in `apps/mobile` (not an npm workspace). Run `npm run check`
+  (typecheck + lint + Jest); CI runs the same.
+- Tests render the whole `App`. `test-utils/fakeApi` replaces only axios's HTTP adapter.
+  Native modules (AsyncStorage, safe area, document picker) are mocked in `jest.setup.js`,
+  which also sets React Native's `FormData` as the global.
+- API response types in `src/api/types.ts` mirror the FastAPI models; update both together.
 
 ## Conventions shared by all API tasks
 
