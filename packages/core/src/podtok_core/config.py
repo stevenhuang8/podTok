@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     hf_token: str | None = None
     diarization_model: str = "pyannote/speaker-diarization-3.1"
 
+    # Segmentation (task 5). The embedding model must produce EMBEDDING_DIM (384) vectors;
+    # enrichment (task 6) reuses it for segments.embedding.
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    # Claude model for the context-dependence check and segment titles.
+    segmentation_model: str = "claude-opus-5-5"
+
 
 @lru_cache
 def get_settings() -> Settings:

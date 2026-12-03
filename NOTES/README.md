@@ -6,6 +6,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | Task | Title | Commit | Notes |
 | --- | --- | --- | --- |
 | 4 | Speech-to-text transcription (option C) | `91ad1b3` | [task-04-transcription.md](task-04-transcription.md) |
+| 5 | Topic-shift segmentation | see git log | [task-05-segmentation.md](task-05-segmentation.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -21,8 +22,10 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 4 is done with option C:** Deepgram (hosted, the default) and faster-whisper +
   pyannote (local), switched with `STT_BACKEND`. To transcribe real episodes, set
   `DEEPGRAM_API_KEY`, or install the local extras (and `HF_TOKEN` for speaker labels).
-- **Now unblocked: task 5 (segmentation).** After it, 6 → 7 → 8 → 9 → 10 → 11 follow in
-  order. 16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
+- **Task 5 is done:** MiniLM topic shifts, 3–15 minute cuts, a Claude context check and
+  titles (`ANTHROPIC_API_KEY`; a phrase-list fallback without it).
+- **Now unblocked: task 6 (enrichment).** After it, 7 → 8 → 9 → 10 → 11 follow in order.
+  16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
 

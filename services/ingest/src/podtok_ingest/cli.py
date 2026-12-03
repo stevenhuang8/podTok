@@ -3,6 +3,7 @@
 import argparse
 import logging
 import time
+import uuid
 
 import httpx
 from sqlalchemy import select
@@ -49,6 +50,72 @@ def _cmd_transcribe(args: argparse.Namespace) -> int:
                 time.sleep(args.interval)
 
 
+def _cmd_segment(args: argparse.Namespace) -> int:
+    from podtok_ingest.embeddings import get_embedder
+    from podtok_ingest.segment import get_checker
+
+    try:
+        checker = get_checker(args.checker)
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+    embedder = get_embedder()
+    embedder.embed(["warm up"])  # load (and on first use download) the model up front
+    if args.dry_run:
+        return _segment_dry_run(args.episode, embedder, checker)
+
+    from podtok_ingest.segment.worker import run_batch
+
+    while True:
+        summary = run_batch(
+            session_scope, embedder, checker, limit=args.limit, episode_id=args.episode
+        )
+        log.info(
+            "segmented %d episodes into %d segments (%d candidates rejected); "
+            "retrying %d, failed %d",
+            len(summary.done),
+            summary.segments,
+            summary.rejected,
+            len(summary.retrying),
+            len(summary.failed),
+        )
+        idle = not (summary.done or summary.retrying or summary.failed)
+        if not args.loop:
+            return 1 if summary.failed and not summary.done else 0
+        if idle:
+            time.sleep(args.interval)
+
+
+def _segment_dry_run(episode_id, embedder, checker) -> int:
+    from podtok_core.db import Transcript
+    from podtok_ingest.segment import segment_words
+
+    if episode_id is None:
+        log.error("--dry-run needs --episode")
+        return 2
+    with session_scope() as session:
+        words = session.scalar(select(Transcript.words).where(Transcript.episode_id == episode_id))
+    if words is None:
+        log.error("episode %s has no transcript", episode_id)
+        return 1
+    result = segment_words(words, embedder, checker)
+
+    def clock(ms: int) -> str:
+        s = ms // 1000
+        return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+    print(f"{result.sentences} sentences")
+    for s in result.segments:
+        shift = f" (start moved {s.shifted_by} sentence(s))" if s.shifted_by else ""
+        print(
+            f"KEEP   {clock(s.start_ms)}-{clock(s.end_ms)} {s.duration_ms / 60000:4.1f} min "
+            f"score {s.boundary_score:.2f}  {s.title}{shift}"
+        )
+    for r in result.rejected:
+        print(f"REJECT {clock(r.start_ms)}-{clock(r.end_ms)}  {r.reason}")
+    return 0
+
+
 def _cmd_shows_add(args: argparse.Namespace) -> int:
     with session_scope() as session:
         show = session.scalar(select(Show).where(Show.rss_url == args.rss_url))
@@ -88,6 +155,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     transcribe.add_argument("--interval", type=int, default=300)
     transcribe.set_defaults(func=_cmd_transcribe)
+
+    segment = stages.add_parser("segment", help="cut transcribed episodes into segments")
+    segment.add_argument(
+        "--checker",
+        choices=["claude", "heuristic"],
+        help="context-dependence check (default: claude if ANTHROPIC_API_KEY is set)",
+    )
+    segment.add_argument("--limit", type=int, default=10, help="episodes per batch")
+    segment.add_argument("--episode", type=uuid.UUID, help="only this episode")
+    segment.add_argument(
+        "--dry-run", action="store_true", help="print the segments for --episode; save nothing"
+    )
+    segment.add_argument(
+        "--loop", action="store_true", help="keep going; sleep --interval when idle"
+    )
+    segment.add_argument("--interval", type=int, default=300)
+    segment.set_defaults(func=_cmd_segment)
 
     shows = stages.add_parser("shows", help="manage the show catalog")
     shows_cmds = shows.add_subparsers(dest="shows_command", required=True)

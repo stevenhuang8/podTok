@@ -75,6 +75,13 @@ class TranscriptStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class SegmentationStatus(enum.StrEnum):
+    PENDING = "pending"  # waits for transcript_status = done
+    PROCESSING = "processing"
+    DONE = "done"  # may have produced zero segments (e.g. episode under 3 minutes)
+    FAILED = "failed"
+
+
 class ReviewStatus(enum.StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -241,6 +248,18 @@ class Episode(Base):
     )
     transcript_error: Mapped[str | None] = mapped_column(Text)
     transcript_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Segmentation (task 5): same bookkeeping as transcription.
+    segment_status: Mapped[SegmentationStatus] = mapped_column(
+        _pg_enum(SegmentationStatus, "segmentation_status"),
+        default=SegmentationStatus.PENDING,
+        server_default=SegmentationStatus.PENDING.value,
+        nullable=False,
+    )
+    segment_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    segment_error: Mapped[str | None] = mapped_column(Text)
+    segment_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
 
     show: Mapped[Show] = relationship(back_populates="episodes")
@@ -253,6 +272,7 @@ class Episode(Base):
         UniqueConstraint("show_id", "guid", name="uq_episodes_show_id_guid"),
         Index("ix_episodes_show_id_published_at", "show_id", "published_at"),
         Index("ix_episodes_transcript_status", "transcript_status"),
+        Index("ix_episodes_segment_status", "segment_status"),
     )
 
 

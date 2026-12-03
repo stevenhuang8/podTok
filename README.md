@@ -71,6 +71,15 @@ transcribes pending episodes. Pick the engine with `STT_BACKEND`:
 Failed episodes are retried up to 3 times; see `episodes.transcript_error`. Each transcript
 records the engine that produced it (`transcripts.engine`).
 
+## Segmentation
+
+`make segment` (or `uv run podtok-ingest segment [--checker claude|heuristic] [--loop]`) cuts
+transcribed episodes into 3-15 minute segments at topic shifts. Each candidate's opening is
+checked by Claude (`ANTHROPIC_API_KEY`, model `SEGMENTATION_MODEL`) for references to earlier
+context, which also writes the title. To inspect one episode without saving anything:
+`uv run podtok-ingest segment --episode <id> --dry-run`. The embedding model (MiniLM via
+fastembed, ~90 MB) downloads on first use.
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the
