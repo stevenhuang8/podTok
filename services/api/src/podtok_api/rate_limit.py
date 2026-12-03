@@ -7,14 +7,14 @@ from typing import Protocol
 
 import redis
 
-from podtok_core import get_settings
+from podtok_api.redis_client import get_redis
 
 log = logging.getLogger(__name__)
 
 
 class RateLimiter(Protocol):
-    def hit(self, key: str, limit: int, window_s: int) -> bool:
-        """Count one attempt for `key`; return False once `limit` is exceeded in the window."""
+    def hit(self, key: str, limit: int, window_s: int, cost: int = 1) -> bool:
+        """Count `cost` units for `key`; return False once `limit` is exceeded in the window."""
         ...
 
 
@@ -22,11 +22,11 @@ class RedisRateLimiter:
     def __init__(self, client: redis.Redis):
         self.client = client
 
-    def hit(self, key: str, limit: int, window_s: int) -> bool:
+    def hit(self, key: str, limit: int, window_s: int, cost: int = 1) -> bool:
         redis_key = f"ratelimit:{key}"
         try:
             pipe = self.client.pipeline()
-            pipe.incr(redis_key)
+            pipe.incrby(redis_key, cost)
             pipe.expire(redis_key, window_s, nx=True)
             count, _ = pipe.execute()
         except redis.RedisError:
@@ -43,15 +43,15 @@ class InMemoryRateLimiter:
         self.clock = clock
         self.windows: dict[str, tuple[float, int]] = {}
 
-    def hit(self, key: str, limit: int, window_s: int) -> bool:
+    def hit(self, key: str, limit: int, window_s: int, cost: int = 1) -> bool:
         now = self.clock()
         start, count = self.windows.get(key, (now, 0))
         if now - start >= window_s:
             start, count = now, 0
-        self.windows[key] = (start, count + 1)
-        return count + 1 <= limit
+        self.windows[key] = (start, count + cost)
+        return count + cost <= limit
 
 
 @lru_cache
 def get_rate_limiter() -> RateLimiter:
-    return RedisRateLimiter(redis.Redis.from_url(get_settings().redis_url))
+    return RedisRateLimiter(get_redis())

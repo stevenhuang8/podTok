@@ -34,6 +34,7 @@ api:           ## Run the API with auto-reload on :8000
 check-infra:   ## Verify pgvector, Redis and S3 storage are reachable
 	$(COMPOSE) exec -T postgres psql -U podtok -d podtok -tAc "SELECT extname FROM pg_extension WHERE extname='vector'"
 	$(COMPOSE) exec -T redis redis-cli ping
+	@uv run python infra/check_redis_target.py "$$($(COMPOSE) exec -T redis redis-cli info server | grep '^run_id:')"
 	curl -fsS -o /dev/null http://localhost:9000/healthz && echo "s3 ok"
 
 ALEMBIC := uv run alembic -c packages/core/alembic.ini

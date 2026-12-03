@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 from podtok_api.deps import get_db
+from podtok_api.event_stream import InMemoryEventPublisher, get_event_publisher
 from podtok_api.main import app
 from podtok_api.oauth import APPLE_ISSUERS, GOOGLE_ISSUERS, IdTokenVerifier, get_oauth_verifiers
 from podtok_api.rate_limit import InMemoryRateLimiter, get_rate_limiter
@@ -47,7 +48,12 @@ def rate_limiter() -> InMemoryRateLimiter:
 
 
 @pytest.fixture
-def client(db, oauth_private_key, rate_limiter) -> Iterator[TestClient]:
+def event_publisher() -> InMemoryEventPublisher:
+    return InMemoryEventPublisher()
+
+
+@pytest.fixture
+def client(db, oauth_private_key, rate_limiter, event_publisher) -> Iterator[TestClient]:
     """API client whose requests share the rolled-back test DB session."""
     public_key = oauth_private_key.public_key()
     verifiers = {
@@ -59,6 +65,7 @@ def client(db, oauth_private_key, rate_limiter) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_rate_limiter] = lambda: rate_limiter
     app.dependency_overrides[get_oauth_verifiers] = lambda: verifiers
+    app.dependency_overrides[get_event_publisher] = lambda: event_publisher
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
