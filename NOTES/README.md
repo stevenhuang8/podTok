@@ -6,7 +6,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | Task | Title | Commit | Notes |
 | --- | --- | --- | --- |
 | 4 | Speech-to-text transcription (option C) | `91ad1b3` | [task-04-transcription.md](task-04-transcription.md) |
-| 5 | Topic-shift segmentation | see git log | [task-05-segmentation.md](task-05-segmentation.md) |
+| 5 | Topic-shift segmentation | `0afa3a3` | [task-05-segmentation.md](task-05-segmentation.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
