@@ -1,11 +1,12 @@
 from fastapi import FastAPI
 
-from podtok_api.routers import auth, onboarding
+from podtok_api.routers import auth, onboarding, sessions
 from podtok_core import get_settings
 
 app = FastAPI(title="pod_tok API", version="0.1.0")
 app.include_router(auth.router)
 app.include_router(onboarding.router)
+app.include_router(sessions.router)
 
 
 @app.get("/health")

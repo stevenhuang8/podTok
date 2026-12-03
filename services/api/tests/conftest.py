@@ -64,11 +64,21 @@ def client(db, oauth_private_key, rate_limiter) -> Iterator[TestClient]:
     app.dependency_overrides.clear()
 
 
-@pytest.fixture
-def auth_headers(client) -> dict[str, str]:
-    """Headers for a freshly signed-up email user."""
+def _signup(client: TestClient) -> dict[str, str]:
     resp = client.post(
         "/auth/signup", json={"email": f"{uuid.uuid4().hex}@example.com", "password": "hunter22!"}
     )
     assert resp.status_code == 201, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture
+def auth_headers(client) -> dict[str, str]:
+    """Headers for a freshly signed-up email user."""
+    return _signup(client)
+
+
+@pytest.fixture
+def other_auth_headers(client) -> dict[str, str]:
+    """Headers for a second, unrelated user."""
+    return _signup(client)
