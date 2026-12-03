@@ -46,6 +46,18 @@ class Settings(BaseSettings):
     # AI providers
     anthropic_api_key: str | None = None
 
+    # Speech-to-text (task 4). STT_BACKEND picks the engine: "deepgram" (hosted) or
+    # "local" (faster-whisper + optional pyannote diarization).
+    stt_backend: str = "deepgram"
+    deepgram_api_key: str | None = None
+    deepgram_model: str = "nova-3"
+    whisper_model: str = "large-v3"
+    whisper_device: str = "auto"  # auto | cpu | cuda
+    whisper_compute_type: str = "int8"  # int8 on CPU; float16 on GPU
+    stt_diarize: bool = True  # local backend: run pyannote (needs HF_TOKEN)
+    hf_token: str | None = None
+    diarization_model: str = "pyannote/speaker-diarization-3.1"
+
 
 @lru_cache
 def get_settings() -> Settings:

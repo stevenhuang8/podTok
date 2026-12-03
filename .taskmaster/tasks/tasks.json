@@ -52,9 +52,9 @@
           "2",
           "3"
         ],
-        "status": "deferred",
+        "status": "done",
         "subtasks": [],
-        "updatedAt": "2026-11-29T00:34:14.266Z"
+        "updatedAt": "2026-12-03T20:47:37.412Z"
       },
       {
         "id": "5",
@@ -347,9 +347,9 @@
     ],
     "metadata": {
       "version": "1.0.0",
-      "lastModified": "2026-12-03T20:00:51.737Z",
+      "lastModified": "2026-12-03T20:47:37.415Z",
       "taskCount": 25,
-      "completedCount": 11,
+      "completedCount": 12,
       "tags": [
         "master"
       ]

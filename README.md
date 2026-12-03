@@ -57,6 +57,20 @@ Models live in `packages/core/src/podtok_core/db/models.py`; migrations in
 `packages/core/migrations`. After changing a model run `make migration m="describe change"`,
 review the generated file, then `make migrate`. A test fails if models and migrations drift.
 
+## Transcription
+
+`make transcribe` (or `uv run podtok-ingest transcribe [--backend deepgram|local] [--loop]`)
+transcribes pending episodes. Pick the engine with `STT_BACKEND`:
+
+| Backend | Setup | Notes |
+| --- | --- | --- |
+| `deepgram` (default) | `DEEPGRAM_API_KEY` in `.env` | Hosted; fast; words, punctuation and speakers in one call |
+| `local` | `uv sync --all-packages --extra local-stt` | faster-whisper (`WHISPER_MODEL`, default `large-v3`) |
+| `local` + speakers | also `--extra diarization` and `HF_TOKEN` | pyannote; accept the model's terms on Hugging Face first. `STT_DIARIZE=false` skips it |
+
+Failed episodes are retried up to 3 times; see `episodes.transcript_error`. Each transcript
+records the engine that produced it (`transcripts.engine`).
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the

@@ -234,6 +234,13 @@ class Episode(Base):
         server_default=TranscriptStatus.PENDING.value,
         nullable=False,
     )
+    # Transcription bookkeeping: attempts so far, the last error, and when the current
+    # attempt was claimed (to reclaim episodes stuck in "processing" after a crash).
+    transcript_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    transcript_error: Mapped[str | None] = mapped_column(Text)
+    transcript_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
 
     show: Mapped[Show] = relationship(back_populates="episodes")
@@ -258,6 +265,8 @@ class Transcript(Base):
     # [{"word": str, "start_ms": int, "end_ms": int, "speaker": str | None}, ...]
     words: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     language: Mapped[str | None] = mapped_column(String(16))
+    # Which backend and model produced it, e.g. "deepgram:nova-3".
+    engine: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = _created_at()
 
     episode: Mapped[Episode] = relationship(back_populates="transcript")

@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe
 
 up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
 	$(COMPOSE) up -d --wait
@@ -48,3 +48,6 @@ migration:     ## Autogenerate a migration from model changes: make migration m=
 metrics:       ## Compute daily success metrics (default: yesterday; DAYS=7 to backfill)
 	uv run podtok-analytics compute --days $(or $(DAYS),1)
 	uv run podtok-analytics report
+
+transcribe:    ## Transcribe pending episodes (STT_BACKEND=deepgram|local; LIMIT=10)
+	uv run podtok-ingest transcribe --limit $(or $(LIMIT),10)

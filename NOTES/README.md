@@ -5,6 +5,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 
 | Task | Title | Commit | Notes |
 | --- | --- | --- | --- |
+| 4 | Speech-to-text transcription (option C) | see git log | [task-04-transcription.md](task-04-transcription.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -17,20 +18,11 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 ## Status of the rest (2026-12-03)
 
 - Tasks 1–3 were done earlier (`017e6a4`).
-- **Nothing else can be started.** `task-master next` finds no eligible task. Every
-  remaining task waits, directly or indirectly, on **task 4 (transcription)**, which is
-  deferred until a speech-to-text option is chosen:
-  - (a) a hosted API such as Deepgram/AssemblyAI (~$50–130 for the 500-episode backfill,
-    needs a key);
-  - (b) local faster-whisper/mlx-whisper + pyannote (free, ~1 day of machine time, needs a
-    Hugging Face token);
-  - (c) a pluggable interface supporting both.
-- **What waits on task 4:**
-  - 5–11: the content pipeline;
-  - 16 (ranker) and 17 (feed API), which need indexed segments;
-  - 21 (feed player), which needs 17;
-  - 22 and 23, which need 21;
-  - 25 (end-to-end test), which needs 21.
+- **Task 4 is done with option C:** Deepgram (hosted, the default) and faster-whisper +
+  pyannote (local), switched with `STT_BACKEND`. To transcribe real episodes, set
+  `DEEPGRAM_API_KEY`, or install the local extras (and `HF_TOKEN` for speaker labels).
+- **Now unblocked: task 5 (segmentation).** After it, 6 → 7 → 8 → 9 → 10 → 11 follow in
+  order. 16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
 

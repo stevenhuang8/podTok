@@ -24,6 +24,31 @@ def _cmd_rss_poll(args: argparse.Namespace) -> int:
         time.sleep(args.interval)
 
 
+def _cmd_transcribe(args: argparse.Namespace) -> int:
+    from podtok_ingest.transcribe import get_transcriber
+    from podtok_ingest.transcribe.worker import run_batch
+
+    try:
+        transcriber = get_transcriber(args.backend)
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+    with httpx.Client(timeout=120.0) as client:
+        while True:
+            summary = run_batch(session_scope, transcriber, client, limit=args.limit)
+            log.info(
+                "transcribed %d, retrying %d, failed %d",
+                len(summary.done),
+                len(summary.retrying),
+                len(summary.failed),
+            )
+            idle = not (summary.done or summary.retrying or summary.failed)
+            if not args.loop:
+                return 1 if summary.failed and not summary.done else 0
+            if idle:
+                time.sleep(args.interval)
+
+
 def _cmd_shows_add(args: argparse.Namespace) -> int:
     with session_scope() as session:
         show = session.scalar(select(Show).where(Show.rss_url == args.rss_url))
@@ -50,6 +75,19 @@ def build_parser() -> argparse.ArgumentParser:
     poll.add_argument("--loop", action="store_true", help="keep polling every --interval seconds")
     poll.add_argument("--interval", type=int, default=1800)
     poll.set_defaults(func=_cmd_rss_poll)
+
+    transcribe = stages.add_parser("transcribe", help="transcribe pending episodes")
+    transcribe.add_argument(
+        "--backend",
+        choices=["deepgram", "local"],
+        help="speech-to-text engine (default: STT_BACKEND, else deepgram)",
+    )
+    transcribe.add_argument("--limit", type=int, default=10, help="episodes per batch")
+    transcribe.add_argument(
+        "--loop", action="store_true", help="keep going; sleep --interval when idle"
+    )
+    transcribe.add_argument("--interval", type=int, default=300)
+    transcribe.set_defaults(func=_cmd_transcribe)
 
     shows = stages.add_parser("shows", help="manage the show catalog")
     shows_cmds = shows.add_subparsers(dest="shows_command", required=True)

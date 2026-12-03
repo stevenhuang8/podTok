@@ -9,6 +9,13 @@ dependencies = [
     "podtok-core",
 ]
 
+[project.optional-dependencies]
+# Local speech-to-text (STT_BACKEND=local). Not installed by default: large downloads.
+# av<19: faster-whisper 1.2 passes metadata_errors to av.open(), which PyAV 19 removed.
+local-stt = ["faster-whisper>=1.1", "av>=11,<19"]
+# Speaker diarization for the local backend; pulls in PyTorch.
+diarization = ["pyannote.audio>=3.3"]
+
 [project.scripts]
 podtok-ingest = "podtok_ingest.cli:main"
 
