@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     segmentation_model: str = "claude-opus-5-5"
     # Claude model for enrichment (topics, entities, needs-visuals, cut quality; task 6).
     enrichment_model: str = "claude-opus-5-5"
+    # Safety checks (task 7): Claude model, and the category score (0-1) at or above which
+    # a segment goes to human review instead of being approved automatically.
+    moderation_model: str = "claude-opus-5-5"
+    moderation_threshold: float = 0.5
 
 
 @lru_cache

@@ -15,6 +15,9 @@ dependencies = [
     "defusedxml>=0.7",
 ]
 
+[project.scripts]
+podtok-admin = "podtok_api.cli:main"
+
 [tool.uv.sources]
 podtok-core = { workspace = true }
 

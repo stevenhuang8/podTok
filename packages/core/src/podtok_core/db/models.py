@@ -89,6 +89,13 @@ class EnrichmentStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class ModerationStatus(enum.StrEnum):
+    PENDING = "pending"  # waits for enrichment to finish (done or failed)
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class ReviewStatus(enum.StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -129,6 +136,10 @@ class User(Base):
     family_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     onboarding_completed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
+    )
+    # Admins can use the review tool (/admin/*). Granted with `podtok-admin grant EMAIL`.
+    is_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
     )
     created_at: Mapped[datetime] = _created_at()
 
@@ -353,6 +364,30 @@ class Segment(Base):
     )
     enrich_error: Mapped[str | None] = mapped_column(Text)
     enrich_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Safety checks (task 7). `moderation` holds {category: {"score": 0-1, "evidence": str}}.
+    moderation_status: Mapped[ModerationStatus] = mapped_column(
+        _pg_enum(ModerationStatus, "moderation_status"),
+        default=ModerationStatus.PENDING,
+        server_default=ModerationStatus.PENDING.value,
+        nullable=False,
+    )
+    moderation_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    moderation_error: Mapped[str | None] = mapped_column(Text)
+    moderation_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    moderation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Why the segment needs a human, e.g. "moderation:hate", "top_show", "needs_visuals".
+    # Empty when it was auto-approved.
+    review_flags: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), default=list, server_default=text("'{}'"), nullable=False
+    )
+    # Null reviewed_by with a reviewed_at means the safety checks approved it automatically.
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
 
     episode: Mapped[Episode] = relationship(back_populates="segments")
@@ -363,6 +398,7 @@ class Segment(Base):
         Index("ix_segments_episode_id_start_ms", "episode_id", "start_ms"),
         Index("ix_segments_review_status_pool", "review_status", "pool"),
         Index("ix_segments_enrich_status", "enrich_status"),
+        Index("ix_segments_moderation_status", "moderation_status"),
         Index(
             "ix_segments_embedding_hnsw",
             "embedding",

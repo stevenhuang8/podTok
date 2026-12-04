@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin
 
 up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
 	$(COMPOSE) up -d --wait
@@ -57,3 +57,9 @@ segment:       ## Cut transcribed episodes into segments (LIMIT=10)
 
 enrich:        ## Enrich new segments: topics, entities, embedding, audio quality (LIMIT=50)
 	uv run podtok-ingest enrich --limit $(or $(LIMIT),50)
+
+moderate:      ## Safety-check enriched segments: approve, or send to human review (LIMIT=50)
+	uv run podtok-ingest moderate --limit $(or $(LIMIT),50)
+
+admin:         ## Grant review-tool access: make admin EMAIL=you@example.com
+	uv run podtok-admin grant $(EMAIL)

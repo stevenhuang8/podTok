@@ -88,6 +88,20 @@ call, `ENRICHMENT_MODEL`, cached in `llm_cache`), the MiniLM embedding, explicit
 speaking pace, and loudness / audio quality (decoded with PyAV; no system ffmpeg). It needs
 `ANTHROPIC_API_KEY` and downloads each episode's audio once per batch.
 
+## Safety checks and review
+
+`make moderate` (or `uv run podtok-ingest moderate [--limit 50] [--loop]`) checks enriched
+segments against the content policy (one Claude call over the full segment transcript,
+`MODERATION_MODEL`, cached in `llm_cache`). A segment is approved into the test pool
+automatically unless something needs a person: a policy score at or above
+`MODERATION_THRESHOLD` (default 0.5), a top show, needs-visuals, failed enrichment, or a
+failed check. Those wait in the review queue with `review_flags` saying why.
+
+The review tool is at http://localhost:8000/admin/review (run `make api`). Sign in with an
+account that has admin access: sign up, then `make admin EMAIL=you@example.com` (or
+`uv run podtok-admin grant|revoke|list`). Its JSON routes are `GET /admin/review-queue`,
+`GET /admin/segments/{id}` and `POST /admin/segments/{id}/review`.
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the
