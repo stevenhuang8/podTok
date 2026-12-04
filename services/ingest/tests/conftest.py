@@ -72,13 +72,14 @@ class TopicEmbedder:
 
     def embed(self, texts):
         self.calls += 1
-        out = np.zeros((len(texts), len(self.topics) + 8), dtype=np.float32)
+        # 384 wide like the real model (segments.embedding is vector(384)); the rest stays 0.
+        out = np.zeros((len(texts), 384), dtype=np.float32)
         for row, text in enumerate(texts):
             for w in text.lower().replace(".", "").split():
                 if w in self.vocab:
                     out[row, self.vocab[w]] += 1.0
             rng = np.random.default_rng(zlib.crc32(text.encode()))
-            out[row, len(self.topics) :] = rng.normal(0, 0.3, 8)
+            out[row, len(self.topics) : len(self.topics) + 8] = rng.normal(0, 0.3, 8)
         return normalize_rows(out)
 
 
@@ -90,3 +91,29 @@ def topic_embedder():
 @pytest.fixture(name="make_words")
 def make_words_fixture():
     return make_words
+
+
+def write_wav(path, seconds, *, amplitude=0.1, noise=0.0, burst_s=None, rate=16_000, seed=0):
+    """Mono 16-bit WAV of a 440 Hz tone. `burst_s` alternates tone and silence (like speech
+    with pauses); `noise` adds white noise at that amplitude throughout."""
+    import wave
+
+    rng = np.random.default_rng(seed)
+    t = np.arange(int(seconds * rate)) / rate
+    x = amplitude * np.sin(2 * np.pi * 440 * t)
+    if burst_s:
+        x *= (np.floor(t / burst_s) % 2 == 0).astype(float)
+    if noise:
+        x += noise * rng.standard_normal(len(t))
+    pcm = (np.clip(x, -1, 1) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(pcm.tobytes())
+    return path
+
+
+@pytest.fixture(name="write_wav")
+def write_wav_fixture():
+    return write_wav

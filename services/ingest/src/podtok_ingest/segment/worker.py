@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import and_, delete, func, insert, or_, select, update
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
 from podtok_core.db import (
@@ -23,6 +23,7 @@ from podtok_core.db import (
     TranscriptStatus,
 )
 from podtok_ingest.embeddings import Embedder
+from podtok_ingest.jobqueue import Stage
 from podtok_ingest.segment.boundaries import DEFAULT_PARAMS, CutParams
 from podtok_ingest.segment.context import ContextChecker, ContextCheckError
 from podtok_ingest.segment.pipeline import SegmentationResult, segment_words
@@ -30,8 +31,17 @@ from podtok_ingest.transcribe.worker import SessionFactory
 
 log = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 3
-STALE_AFTER = timedelta(hours=1)
+SEGMENTATION = Stage(
+    model=Episode,
+    status=Episode.segment_status,
+    attempts=Episode.segment_attempts,
+    error=Episode.segment_error,
+    started_at=Episode.segment_started_at,
+    statuses=SegmentationStatus,
+    max_attempts=3,
+    stale_after=timedelta(hours=1),
+)
+MAX_ATTEMPTS = SEGMENTATION.max_attempts
 
 
 @dataclass
@@ -44,55 +54,20 @@ class SegmentSummary:
 
 
 def claim_batch(session: Session, limit: int, episode_id: uuid.UUID | None = None):
-    stale = func.now() - STALE_AFTER
-    candidates = (
-        select(Episode.id)
-        .join(Show, Show.id == Episode.show_id)
-        .where(
-            Show.rights_allows_segmentation.is_(True),
-            Episode.transcript_status == TranscriptStatus.DONE,
-            Episode.segment_attempts < MAX_ATTEMPTS,
-            or_(
-                Episode.segment_status == SegmentationStatus.PENDING,
-                and_(
-                    Episode.segment_status == SegmentationStatus.PROCESSING,
-                    Episode.segment_started_at < stale,
-                ),
-            ),
-        )
-        .order_by(Episode.published_at.desc().nulls_last(), Episode.id)
-        .limit(limit)
-        .with_for_update(of=Episode, skip_locked=True)
-    )
+    where = [
+        Show.rights_allows_segmentation.is_(True),
+        Episode.transcript_status == TranscriptStatus.DONE,
+    ]
     if episode_id is not None:
-        candidates = candidates.where(Episode.id == episode_id)
-    rows = session.execute(
-        update(Episode)
-        .where(Episode.id.in_(candidates.scalar_subquery()))
-        .values(
-            segment_status=SegmentationStatus.PROCESSING,
-            segment_started_at=func.now(),
-            segment_attempts=Episode.segment_attempts + 1,
-        )
-        .returning(Episode.id, Episode.segment_attempts)
-    ).all()
-    return [(episode_id, attempt) for episode_id, attempt in rows]
-
-
-def fail_exhausted(session: Session) -> int:
-    result = session.execute(
-        update(Episode)
-        .where(
-            Episode.segment_status == SegmentationStatus.PROCESSING,
-            Episode.segment_started_at < func.now() - STALE_AFTER,
-            Episode.segment_attempts >= MAX_ATTEMPTS,
-        )
-        .values(
-            segment_status=SegmentationStatus.FAILED,
-            segment_error="worker stopped during the last attempt",
-        )
+        where.append(Episode.id == episode_id)
+    rows = SEGMENTATION.claim(
+        session,
+        limit,
+        where=where,
+        joins=[(Show, Show.id == Episode.show_id)],
+        order_by=[Episode.published_at.desc().nulls_last()],
     )
-    return result.rowcount or 0
+    return [(row[0], row[1]) for row in rows]
 
 
 def store_segments(session: Session, episode_id: uuid.UUID, result: SegmentationResult) -> None:
@@ -112,24 +87,7 @@ def store_segments(session: Session, episode_id: uuid.UUID, result: Segmentation
                 for s in result.segments
             ],
         )
-    session.execute(
-        update(Episode)
-        .where(Episode.id == episode_id)
-        .values(segment_status=SegmentationStatus.DONE, segment_error=None)
-    )
-
-
-def record_failure(
-    session: Session, episode_id: uuid.UUID, attempt: int, message: str, retryable: bool
-) -> SegmentationStatus:
-    retry = retryable and attempt < MAX_ATTEMPTS
-    status = SegmentationStatus.PENDING if retry else SegmentationStatus.FAILED
-    session.execute(
-        update(Episode)
-        .where(Episode.id == episode_id)
-        .values(segment_status=status, segment_error=message[:2000])
-    )
-    return status
+    SEGMENTATION.done(session, episode_id)
 
 
 def run_batch(
@@ -141,7 +99,7 @@ def run_batch(
     episode_id: uuid.UUID | None = None,
 ) -> SegmentSummary:
     with sessions() as session:
-        exhausted = fail_exhausted(session)
+        exhausted = SEGMENTATION.fail_exhausted(session)
         claims = claim_batch(session, limit, episode_id)
     if exhausted:
         log.warning("%d episodes failed after their segmentation worker stopped", exhausted)
@@ -157,14 +115,16 @@ def run_batch(
             result = segment_words(words, embedder, checker, params)
         except ContextCheckError as exc:
             with sessions() as session:
-                status = record_failure(session, claimed_id, attempt, str(exc), exc.retryable)
+                status = SEGMENTATION.failure(
+                    session, claimed_id, attempt, str(exc), retryable=exc.retryable
+                )
             target = summary.retrying if status is SegmentationStatus.PENDING else summary.failed
             target.append(claimed_id)
             log.warning("episode %s: %s (%s)", claimed_id, exc, status.value)
             continue
         except Exception as exc:  # a bug: don't retry blindly
             with sessions() as session:
-                record_failure(session, claimed_id, attempt, repr(exc), retryable=False)
+                SEGMENTATION.failure(session, claimed_id, attempt, repr(exc), retryable=False)
             summary.failed.append(claimed_id)
             log.exception("segmenting episode %s failed unexpectedly", claimed_id)
             continue

@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     # Claude model for the context-dependence check and segment titles.
     segmentation_model: str = "claude-opus-5-5"
+    # Claude model for enrichment (topics, entities, needs-visuals, cut quality; task 6).
+    enrichment_model: str = "claude-opus-5-5"
 
 
 @lru_cache

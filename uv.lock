@@ -2949,6 +2949,7 @@ version = "0.1.0"
 source = { editable = "services/ingest" }
 dependencies = [
     { name = "anthropic" },
+    { name = "av" },
     { name = "fastembed" },
     { name = "feedparser" },
     { name = "httpx" },
@@ -2961,14 +2962,13 @@ diarization = [
     { name = "pyannote-audio" },
 ]
 local-stt = [
-    { name = "av" },
     { name = "faster-whisper" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.17" },
-    { name = "av", marker = "extra == 'local-stt'", specifier = ">=11,<19" },
+    { name = "av", specifier = ">=14,<19" },
     { name = "fastembed", specifier = ">=0.9" },
     { name = "faster-whisper", marker = "extra == 'local-stt'", specifier = ">=1.1" },
     { name = "feedparser", specifier = ">=6.0.11" },

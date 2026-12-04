@@ -80,6 +80,14 @@ context, which also writes the title. To inspect one episode without saving anyt
 `uv run podtok-ingest segment --episode <id> --dry-run`. The embedding model (MiniLM via
 fastembed, ~90 MB) downloads on first use.
 
+## Enrichment
+
+`make enrich` (or `uv run podtok-ingest enrich [--limit 50] [--loop]`) fills in new segments:
+topics (from the onboarding taxonomy), entities, needs-visuals and cut quality (one Claude
+call, `ENRICHMENT_MODEL`, cached in `llm_cache`), the MiniLM embedding, explicit language,
+speaking pace, and loudness / audio quality (decoded with PyAV; no system ffmpeg). It needs
+`ANTHROPIC_API_KEY` and downloads each episode's audio once per batch.
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the

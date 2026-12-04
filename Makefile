@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich
 
 up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
 	$(COMPOSE) up -d --wait
@@ -54,3 +54,6 @@ transcribe:    ## Transcribe pending episodes (STT_BACKEND=deepgram|local; LIMIT
 
 segment:       ## Cut transcribed episodes into segments (LIMIT=10)
 	uv run podtok-ingest segment --limit $(or $(LIMIT),10)
+
+enrich:        ## Enrich new segments: topics, entities, embedding, audio quality (LIMIT=50)
+	uv run podtok-ingest enrich --limit $(or $(LIMIT),50)

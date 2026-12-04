@@ -7,6 +7,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | --- | --- | --- | --- |
 | 4 | Speech-to-text transcription (option C) | `91ad1b3` | [task-04-transcription.md](task-04-transcription.md) |
 | 5 | Topic-shift segmentation | `0afa3a3` | [task-05-segmentation.md](task-05-segmentation.md) |
+| 6 | Segment enrichment | see git log | [task-06-enrichment.md](task-06-enrichment.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -24,7 +25,10 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   `DEEPGRAM_API_KEY`, or install the local extras (and `HF_TOKEN` for speaker labels).
 - **Task 5 is done:** MiniLM topic shifts, 3–15 minute cuts, a Claude context check and
   titles (`ANTHROPIC_API_KEY`; a phrase-list fallback without it).
-- **Now unblocked: task 6 (enrichment).** After it, 7 → 8 → 9 → 10 → 11 follow in order.
+- **Task 6 is done:** topics, entities, needs-visuals and cut quality (one Claude call,
+  cached), embedding, explicit flag, pace, loudness and audio quality (PyAV).
+- **Now unblocked: task 7 (safety checks and review queue).** After it, 8 → 9 → 10 → 11
+  follow in order.
   16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).

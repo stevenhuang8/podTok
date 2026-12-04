@@ -6,6 +6,9 @@ requires-python = ">=3.12"
 dependencies = [
     "feedparser>=6.0.11",
     "anthropic>=2.17",
+    # Audio decoding and loudness (FFmpeg libraries bundled; no system ffmpeg needed).
+    # <19: faster-whisper 1.2 passes metadata_errors to av.open(), removed in PyAV 19.
+    "av>=14,<19",
     "fastembed>=0.9",
     "httpx>=0.27",
     "numpy>=2",
@@ -14,8 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Local speech-to-text (STT_BACKEND=local). Not installed by default: large downloads.
-# av<19: faster-whisper 1.2 passes metadata_errors to av.open(), which PyAV 19 removed.
-local-stt = ["faster-whisper>=1.1", "av>=11,<19"]
+local-stt = ["faster-whisper>=1.1"]
 # Speaker diarization for the local backend; pulls in PyTorch.
 diarization = ["pyannote.audio>=3.3"]
 

@@ -116,6 +116,34 @@ def _segment_dry_run(episode_id, embedder, checker) -> int:
     return 0
 
 
+def _cmd_enrich(args: argparse.Namespace) -> int:
+    from podtok_ingest.embeddings import get_embedder
+    from podtok_ingest.enrich import get_analyzer
+    from podtok_ingest.enrich.worker import run_batch
+
+    try:
+        analyzer = get_analyzer(session_scope)
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+    embedder = get_embedder()
+    embedder.embed(["warm up"])
+    with httpx.Client(timeout=120.0) as client:
+        while True:
+            summary = run_batch(session_scope, embedder, analyzer, client, limit=args.limit)
+            log.info(
+                "enriched %d segments, retrying %d, failed %d",
+                len(summary.done),
+                len(summary.retrying),
+                len(summary.failed),
+            )
+            idle = not (summary.done or summary.retrying or summary.failed)
+            if not args.loop:
+                return 1 if summary.failed and not summary.done else 0
+            if idle:
+                time.sleep(args.interval)
+
+
 def _cmd_shows_add(args: argparse.Namespace) -> int:
     with session_scope() as session:
         show = session.scalar(select(Show).where(Show.rss_url == args.rss_url))
@@ -172,6 +200,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     segment.add_argument("--interval", type=int, default=300)
     segment.set_defaults(func=_cmd_segment)
+
+    enrich = stages.add_parser("enrich", help="enrich new segments (topics, audio, flags)")
+    enrich.add_argument("--limit", type=int, default=50, help="segments per batch")
+    enrich.add_argument(
+        "--loop", action="store_true", help="keep going; sleep --interval when idle"
+    )
+    enrich.add_argument("--interval", type=int, default=300)
+    enrich.set_defaults(func=_cmd_enrich)
 
     shows = stages.add_parser("shows", help="manage the show catalog")
     shows_cmds = shows.add_subparsers(dest="shows_command", required=True)

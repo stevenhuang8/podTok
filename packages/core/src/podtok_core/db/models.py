@@ -82,6 +82,13 @@ class SegmentationStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class EnrichmentStatus(enum.StrEnum):
+    PENDING = "pending"
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class ReviewStatus(enum.StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -334,6 +341,18 @@ class Segment(Base):
     intro_audio_url: Mapped[str | None] = mapped_column(Text)
     audio_url: Mapped[str | None] = mapped_column(Text)
     listen_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Enrichment (task 6) bookkeeping, same pattern as the episode pipeline stages.
+    enrich_status: Mapped[EnrichmentStatus] = mapped_column(
+        _pg_enum(EnrichmentStatus, "enrichment_status"),
+        default=EnrichmentStatus.PENDING,
+        server_default=EnrichmentStatus.PENDING.value,
+        nullable=False,
+    )
+    enrich_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    enrich_error: Mapped[str | None] = mapped_column(Text)
+    enrich_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
 
     episode: Mapped[Episode] = relationship(back_populates="segments")
@@ -343,6 +362,7 @@ class Segment(Base):
         CheckConstraint("duration_ms = end_ms - start_ms", name="duration_matches_range"),
         Index("ix_segments_episode_id_start_ms", "episode_id", "start_ms"),
         Index("ix_segments_review_status_pool", "review_status", "pool"),
+        Index("ix_segments_enrich_status", "enrich_status"),
         Index(
             "ix_segments_embedding_hnsw",
             "embedding",
@@ -448,3 +468,14 @@ class DailyMetric(Base):
     )
 
     __table_args__ = (Index("ix_daily_metrics_metric_day", "metric", "day"),)
+
+
+class LLMCache(Base):
+    """LLM responses keyed by a hash of model + prompt, so re-runs don't pay twice."""
+
+    __tablename__ = "llm_cache"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256 hex
+    model: Mapped[str] = mapped_column(String(64), nullable=False)
+    response: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = _created_at()
