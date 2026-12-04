@@ -6,8 +6,9 @@ servable segments, then:
 
 - latency: Q nearest_segments() calls, timed end to end from Python (p50/p95/max);
 - recall@k: each ANN result against the exact top k from a sequential scan (index off);
-- build: CREATE INDEX (HNSW, m=16, ef_construction=128, as the real index) over the N vectors in a temp table,
-  and the time the inserts took with the live index maintained incrementally.
+- build: CREATE INDEX (HNSW, m=16, ef_construction=128, as the real index) over the N
+  vectors in a temp table, and the time the inserts took with the live index maintained
+  incrementally.
 
 Vectors are clustered (like real topic embeddings) unless `uniform` is set; uniform random
 vectors in 384 dimensions are the worst case for any ANN index.
