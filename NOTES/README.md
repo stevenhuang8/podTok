@@ -10,7 +10,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 6 | Segment enrichment | `b5a56c4` | [task-06-enrichment.md](task-06-enrichment.md) |
 | 7 | Safety checks and human review queue | `3b69daf` | [task-07-safety-review.md](task-07-safety-review.md) |
 | 8 | Spoken intros and TTS | `65b95b6` | [task-08-intros.md](task-08-intros.md) |
-| 9 | Segment audio: loudness and Opus | `TBD` | [task-09-segment-audio.md](task-09-segment-audio.md) |
+| 9 | Segment audio: loudness and Opus | `834706a` | [task-09-segment-audio.md](task-09-segment-audio.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
