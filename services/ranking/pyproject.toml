@@ -5,7 +5,11 @@ description = "pod_tok ranking library: retrieval, scoring, rerank rules, traini
 requires-python = ">=3.12"
 dependencies = [
     "podtok-core",
+    "numpy>=2",
 ]
+
+[project.scripts]
+podtok-ranking = "podtok_ranking.cli:main"
 
 [tool.uv.sources]
 podtok-core = { workspace = true }

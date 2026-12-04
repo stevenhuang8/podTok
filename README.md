@@ -119,6 +119,13 @@ segment out of its episode, normalizes it to -16 LUFS (EBU R128, true peak under
 350 KB a minute) and uploads it to `segments/{segment_id}.opus` in the audio bucket. All
 done with PyAV's bundled FFmpeg; no ffmpeg install is needed.
 
+## Retrieval
+
+Segment embeddings are searched with pgvector HNSW (cosine) through
+`podtok_ranking.retrieval.nearest_segments`. The index covers servable segments only
+(approved, audio published). `make ann-bench` checks latency, recall and build time on
+synthetic data inside a rolled-back transaction; run `make reindex` after bulk loads.
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the

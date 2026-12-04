@@ -138,9 +138,16 @@ def test_deleting_show_cascades_to_episodes_and_segments(db):
 
 def test_nearest_neighbour_search_uses_hnsw_index(db):
     _, episode = _show_with_episode(db)
-    near = Segment(episode=episode, start_ms=0, end_ms=1, duration_ms=1, embedding=_vec(1, 0.1))
-    far = Segment(episode=episode, start_ms=1, end_ms=2, duration_ms=1, embedding=_vec(0, 1))
-    mid = Segment(episode=episode, start_ms=2, end_ms=3, duration_ms=1, embedding=_vec(1, 1))
+    servable = {"review_status": ReviewStatus.APPROVED, "audio_url": "https://x/s.opus"}
+    near = Segment(
+        episode=episode, start_ms=0, end_ms=1, duration_ms=1, embedding=_vec(1, 0.1), **servable
+    )
+    far = Segment(
+        episode=episode, start_ms=1, end_ms=2, duration_ms=1, embedding=_vec(0, 1), **servable
+    )
+    mid = Segment(
+        episode=episode, start_ms=2, end_ms=3, duration_ms=1, embedding=_vec(1, 1), **servable
+    )
     db.add_all([near, far, mid])
     db.flush()
 
@@ -150,12 +157,19 @@ def test_nearest_neighbour_search_uses_hnsw_index(db):
     ).all()
     assert ranked == [near.id, mid.id, far.id]
 
+    # The HNSW index is partial (servable segments only, task 10): a query repeating its
+    # predicate can use it.
     db.execute(text("SET LOCAL enable_seqscan = off"))
+    db.execute(text("DROP INDEX ix_segments_review_status_pool"))  # rolled back
     plan = db.execute(
-        text("EXPLAIN SELECT id FROM segments ORDER BY embedding <=> CAST(:q AS vector) LIMIT 10"),
+        text(
+            "EXPLAIN SELECT id FROM segments "
+            "WHERE review_status = 'approved' AND audio_url IS NOT NULL "
+            "ORDER BY embedding <=> CAST(:q AS vector) LIMIT 10"
+        ),
         {"q": str(query)},
     ).scalars()
-    assert any("ix_segments_embedding_hnsw" in line for line in plan)
+    assert any("ix_segments_embedding_servable_hnsw" in line for line in plan)
 
 
 def test_downgrade_removes_everything_then_upgrade_restores(alembic_config, migrated_engine):

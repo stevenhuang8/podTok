@@ -442,12 +442,18 @@ class Segment(Base):
         Index("ix_segments_moderation_status", "moderation_status"),
         Index("ix_segments_intro_status", "intro_status"),
         Index("ix_segments_audio_status", "audio_status"),
+        # ANN over servable segments only (approved, audio published). A partial index keeps
+        # pending and rejected segments out of the graph, so a query filtered the same way
+        # gets its full LIMIT instead of losing rows to post-filtering. Queries must repeat
+        # this predicate (podtok_ranking.retrieval does) for the planner to use it.
         Index(
-            "ix_segments_embedding_hnsw",
+            "ix_segments_embedding_servable_hnsw",
             "embedding",
             postgresql_using="hnsw",
-            postgresql_with={"m": 16, "ef_construction": 64},
+            # ef_construction 128 (spec: 64): +1-2 points of recall for ~1.7x build time.
+            postgresql_with={"m": 16, "ef_construction": 128},
             postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_where=text("review_status = 'approved' AND audio_url IS NOT NULL"),
         ),
         Index("ix_segments_topics_gin", "topics", postgresql_using="gin"),
     )

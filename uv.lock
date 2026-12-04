@@ -3072,11 +3072,15 @@ name = "podtok-ranking"
 version = "0.1.0"
 source = { editable = "services/ranking" }
 dependencies = [
+    { name = "numpy" },
     { name = "podtok-core" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "podtok-core", editable = "packages/core" }]
+requires-dist = [
+    { name = "numpy", specifier = ">=2" },
+    { name = "podtok-core", editable = "packages/core" },
+]
 
 [[package]]
 name = "podtok-workspace"

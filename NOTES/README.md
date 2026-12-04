@@ -11,6 +11,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 7 | Safety checks and human review queue | `3b69daf` | [task-07-safety-review.md](task-07-safety-review.md) |
 | 8 | Spoken intros and TTS | `65b95b6` | [task-08-intros.md](task-08-intros.md) |
 | 9 | Segment audio: loudness and Opus | `834706a` | [task-09-segment-audio.md](task-09-segment-audio.md) |
+| 10 | ANN retrieval in pgvector | `TBD` | [task-10-ann-retrieval.md](task-10-ann-retrieval.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -40,7 +41,11 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   content. OpenAI TTS hasn't been run for real (no `OPENAI_API_KEY` here); Piper has.
 - **Task 9 is done:** approved segments are cut, normalized to -16 LUFS (true peak ≤ -1.5
   dBTP), encoded Opus 48 kbps and uploaded to `segments/{id}.opus`.
-- **Now unblocked: task 10 (pgvector indexing).** Then 11 (seed catalog backfill).
+- **Task 10 is done:** a partial HNSW index over servable segments,
+  `podtok_ranking.retrieval.nearest_segments` (ef_search ≥ 200, iterative scan for filters),
+  `make ann-bench`, and `make reindex`.
+- **Now unblocked: task 11 (seed catalog backfill)**, and task 16 (feed ranker) once 13 and
+  15 are done (they are). Run `make reindex` after the task 11 backfill.
   16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).

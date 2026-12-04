@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin intros publish
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin intros publish ann-bench reindex
 
 up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
 	$(COMPOSE) up -d --wait
@@ -66,6 +66,12 @@ intros:        ## Spoken intros for approved segments (TTS_BACKEND=openai|piper;
 
 publish:       ## Cut, normalize (-16 LUFS) and upload approved segments' audio (LIMIT=20)
 	uv run podtok-ingest publish --limit $(or $(LIMIT),20)
+
+ann-bench:     ## ANN latency/recall/build-time check on synthetic segments (rolled back)
+	uv run podtok-ranking ann-bench --segments 1000 10000
+
+reindex:       ## Rebuild the segment ANN index after bulk loads (doesn't block)
+	uv run podtok-ranking reindex
 
 admin:         ## Grant review-tool access: make admin EMAIL=you@example.com
 	uv run podtok-admin grant $(EMAIL)
