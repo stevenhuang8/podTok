@@ -12,6 +12,8 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 8 | Spoken intros and TTS | `65b95b6` | [task-08-intros.md](task-08-intros.md) |
 | 9 | Segment audio: loudness and Opus | `834706a` | [task-09-segment-audio.md](task-09-segment-audio.md) |
 | 10 | ANN retrieval in pgvector | `720f012` | [task-10-ann-retrieval.md](task-10-ann-retrieval.md) |
+| 11 | Seed backfill tooling (run pending) | (not committed yet) | [task-11-seed-backfill.md](task-11-seed-backfill.md) |
+| 16 | Feed retrieval and heuristic ranker | (not committed yet) | [task-16-feed-ranker.md](task-16-feed-ranker.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -21,7 +23,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 19 | Mobile app setup and navigation | `df47519` | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
 | 20 | Mobile onboarding flow | `7d6e204` | [task-20-mobile-onboarding.md](task-20-mobile-onboarding.md) |
 
-## Status of the rest (2026-12-03)
+## Status of the rest (2026-12-04)
 
 - Tasks 1–3 were done earlier (`017e6a4`).
 - **Task 4 is done with option C:** Deepgram (hosted, the default) and faster-whisper +
@@ -44,28 +46,34 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 10 is done:** a partial HNSW index over servable segments,
   `podtok_ranking.retrieval.nearest_segments` (ef_search ≥ 200, iterative scan for filters),
   `make ann-bench`, and `make reindex`.
-- **Now unblocked:** task 11 (seed catalog backfill; it needs your decisions below) and
-  task 16 (feed ranker; 10, 13 and 15 are done).
-  - After 16: 17 (feed API), then 21 (mobile player), then 22, 23 and 25.
+- **Task 11 tooling is built; the backfill hasn't run** (task stays in progress):
+  `podtok-ingest seed load / cap / run / status / retry`, `make seed-load seed-run
+  seed-status`, manifest format in `infra/seed/shows.example.toml`. RSS polling now queues
+  only a new show's newest `RSS_BACKLOG_EPISODES` (10); the rest of the back catalog is
+  stored as `skipped`. **Intro voice decided: Piper** (the `seed run` default).
+- **Task 16 is done:** `podtok_ranking.feed.FeedRanker` (listener embedding, 4 retrieval
+  sources, heuristic score, rerank rules, exploration slots); p95 70 ms at 20k segments.
+  Feed serves only segments with an intro (settles the task 10 open item).
+- **Now unblocked:** task 17 (feed API, wraps `FeedRanker`), then 21 (mobile player), then
+  22, 23 and 25.
 
-## Decisions needed before task 11 (seed backfill: 500 episodes from 50 shows)
+## Still needed from you to run task 11 (seed backfill: 500 episodes from 50 shows)
 
-1. **Which 50 shows, with rights confirmed.** Each show is added with
-   `podtok-ingest shows add RSS_URL --allow-segmentation [--top-show]`. Nothing is segmented
-   without the rights flag. Every segment of a `--top-show` show goes to human review
-   (task 7), so decide how many top shows you can review.
-2. **Speech-to-text engine** (`STT_BACKEND`):
+1. **Which 50 shows, with rights confirmed:** write `infra/seed/shows.toml` (format in
+   `infra/seed/shows.example.toml`; every show needs a `rights` note). Every segment of a
+   `top_show` goes to human review (task 7), so decide how many top shows you can review
+   (target 10).
+2. **Speech-to-text engine** (`STT_BACKEND`, or `seed run --stt`):
    - Deepgram: about $100 for 500 episodes, fast, the best speaker labels; needs
      `DEEPGRAM_API_KEY`.
    - Local faster-whisper: free, but slow on this Mac (hours to days for 500 hour-long
      episodes); speaker labels need `HF_TOKEN`.
-3. **Intro voice** (`TTS_BACKEND`): set `OPENAI_API_KEY` for OpenAI TTS (about $0.0003 per
-   intro; never run for real yet), or use local Piper (works, verified in task 8).
 
-**Also expected in task 11 (no decision needed):**
+**Expected costs and follow-ups:**
 
 - **Claude costs:** about $0.01–0.02 per segment each for segmentation, enrichment and
-  moderation. For roughly 5,000 segments, that is about $100–200 in total.
+  moderation. For roughly 5,000 segments, that is about $100–200 in total
+  (`ANTHROPIC_API_KEY`).
 - **Storage:** about 350 KB per minute of segment audio; roughly 1–2 GB for the seed catalog.
 - **After the backfill:** run `make reindex` (the HNSW graph is better built in bulk; task
   10), then re-check `make ann-bench`-style recall on real embeddings.
@@ -80,8 +88,8 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   show it). Real podcast files haven't been processed.
 - **Task 10:** benchmarked on synthetic vectors only; re-check on real embeddings after
   task 11.
-- **Feed (tasks 16 and 17):** serve only `review_status = 'approved'` (excludes rejected);
-  decide whether to require `intro_audio_url`; use `nearest_segments` for ANN.
+- **Feed (task 17):** one `FeedRanker` per process; check session ownership; commit after
+  `generate` (it may refresh `listener_embeddings`).
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
 

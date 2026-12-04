@@ -150,8 +150,9 @@
         "dependencies": [
           "10"
         ],
-        "status": "pending",
-        "subtasks": []
+        "status": "in-progress",
+        "subtasks": [],
+        "updatedAt": "2026-12-04T20:32:08.067Z"
       },
       {
         "id": "12",
@@ -221,8 +222,9 @@
           "13",
           "15"
         ],
-        "status": "pending",
-        "subtasks": []
+        "status": "done",
+        "subtasks": [],
+        "updatedAt": "2026-12-04T21:03:28.901Z"
       },
       {
         "id": "17",
@@ -353,9 +355,9 @@
     ],
     "metadata": {
       "version": "1.0.0",
-      "lastModified": "2026-12-04T04:41:49.057Z",
+      "lastModified": "2026-12-04T21:03:28.903Z",
       "taskCount": 25,
-      "completedCount": 18,
+      "completedCount": 19,
       "tags": [
         "master"
       ]

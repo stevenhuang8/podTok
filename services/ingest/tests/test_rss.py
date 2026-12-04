@@ -258,3 +258,58 @@ def test_alert_logged_after_three_consecutive_failures(db, caplog):
     levels = [r.levelno for r in caplog.records if "feed failed" in r.getMessage()]
     assert levels == [logging.WARNING, logging.WARNING, logging.ERROR]
     assert "ALERT" in caplog.records[-1].getMessage()
+
+
+# --- back-catalog cap (task 11) -------------------------------------------------------------
+
+
+def dated_item(guid: str, day: int) -> str:
+    return item(guid).replace("Mon, 23 Nov 2026", f"{day:02d} Nov 2026")
+
+
+def test_first_poll_queues_only_the_newest_episodes(db, monkeypatch):
+    from podtok_core.config import Settings
+
+    monkeypatch.setattr("podtok_ingest.rss.get_settings", lambda: Settings(rss_backlog_episodes=2))
+    show = add_show(db, "https://a/rss")
+    first = rss(*(dated_item(f"ep-{d:02d}", d) for d in (3, 1, 4, 2)))
+    second = rss(*(dated_item(f"ep-{d:02d}", d) for d in (3, 1, 4, 2, 5, 6, 7)))
+    client = make_client(
+        {"https://a/rss": [httpx.Response(200, content=first), httpx.Response(200, content=second)]}
+    )
+
+    poll_all(db, client, sleep=no_sleep)
+    status = {e.guid: e.transcript_status for e in episodes_of(db, show)}
+    assert status == {
+        "ep-01": TranscriptStatus.SKIPPED,
+        "ep-02": TranscriptStatus.SKIPPED,
+        "ep-03": TranscriptStatus.PENDING,
+        "ep-04": TranscriptStatus.PENDING,
+    }
+
+    # Later polls queue every new episode and leave the skipped ones alone.
+    poll_all(db, client, sleep=no_sleep)
+    db.expire_all()
+    status = {e.guid: e.transcript_status for e in episodes_of(db, show)}
+    assert [g for g, s in sorted(status.items()) if s is TranscriptStatus.PENDING] == [
+        "ep-03",
+        "ep-04",
+        "ep-05",
+        "ep-06",
+        "ep-07",
+    ]
+
+
+def test_failed_first_fetch_doesnt_lift_the_cap(db, monkeypatch):
+    from podtok_core.config import Settings
+
+    monkeypatch.setattr("podtok_ingest.rss.get_settings", lambda: Settings(rss_backlog_episodes=1))
+    show = add_show(db, "https://a/rss")
+    feed = rss(*(dated_item(f"ep-{d}", d) for d in (1, 2, 3)))
+    client = make_client(
+        {"https://a/rss": [httpx.Response(404), httpx.Response(200, content=feed)]}
+    )
+    poll_all(db, client, sleep=no_sleep)
+    poll_all(db, client, sleep=no_sleep)
+    pending = [e.guid for e in episodes_of(db, show) if e.transcript_status.value == "pending"]
+    assert pending == ["ep-3"]

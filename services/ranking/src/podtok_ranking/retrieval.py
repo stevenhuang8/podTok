@@ -60,10 +60,12 @@ def nearest_segments(
     family_mode: bool = False,
     exclude_ids: Collection[uuid.UUID] = (),
     pools: Collection[SegmentPool] = (SegmentPool.TEST, SegmentPool.MAIN),
+    require_intro: bool = False,
 ) -> list[Neighbor]:
     """The k servable segments closest to `vector`, nearest first.
 
-    Always excludes segments that need visuals; with `family_mode`, explicit ones too.
+    Always excludes segments that need visuals; with `family_mode`, explicit ones too; with
+    `require_intro`, ones without a spoken intro yet (the feed needs one).
     """
     if k <= 0:
         return []
@@ -76,6 +78,8 @@ def nearest_segments(
     }
     if family_mode:
         filters.append("NOT s.explicit")
+    if require_intro:
+        filters.append("s.intro_audio_url IS NOT NULL")
     if exclude_ids:
         filters.append("s.id <> ALL(:exclude)")
         params["exclude"] = list(exclude_ids)

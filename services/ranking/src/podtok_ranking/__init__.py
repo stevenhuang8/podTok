@@ -1,1 +1,1 @@
-"""Ranking library: retrieval, scoring, rerank rules. Implemented in task 16."""
+"""Ranking library: ANN retrieval (task 10) and feed generation (task 16, `feed.FeedRanker`)."""

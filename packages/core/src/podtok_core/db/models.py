@@ -73,6 +73,8 @@ class TranscriptStatus(enum.StrEnum):
     PROCESSING = "processing"
     DONE = "done"
     FAILED = "failed"
+    # Back-catalog episode left out of the pipeline (beyond the per-show backlog cap).
+    SKIPPED = "skipped"
 
 
 class SegmentationStatus(enum.StrEnum):
@@ -209,6 +211,8 @@ class Show(Base):
     rights_allows_segmentation: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # How the rights were confirmed (license tag, publisher agreement, ...), for audits.
+    rights_note: Mapped[str | None] = mapped_column(Text)
     explicit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # Top shows get human review of every segment.
     top_show: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))

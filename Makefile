@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin intros publish ann-bench reindex
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin intros publish ann-bench reindex seed-load seed-run seed-status
 
 up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
 	$(COMPOSE) up -d --wait
@@ -72,6 +72,17 @@ ann-bench:     ## ANN latency/recall/build-time check on synthetic segments (rol
 
 reindex:       ## Rebuild the segment ANN index after bulk loads (doesn't block)
 	uv run podtok-ranking reindex
+
+SEED ?= infra/seed/shows.toml
+
+seed-load:     ## Load the seed show list: make seed-load SEED=infra/seed/shows.toml
+	uv run podtok-ingest seed load $(SEED)
+
+seed-run:      ## Backfill the seed shows through every stage (STT_BACKEND; Piper intros)
+	uv run podtok-ingest seed run --manifest $(SEED)
+
+seed-status:   ## Seed backfill progress per stage and per show, with the commonest errors
+	uv run podtok-ingest seed status --manifest $(SEED) --by-show --failures
 
 admin:         ## Grant review-tool access: make admin EMAIL=you@example.com
 	uv run podtok-admin grant $(EMAIL)

@@ -1,0 +1,31 @@
+# Seed catalog show list (task 11). Copy to infra/seed/shows.toml and fill in 50 shows.
+#
+#   uv run podtok-ingest seed load infra/seed/shows.toml --dry-run   # check it
+#   make seed-load seed-run                                         # load, then backfill
+#
+# Every show needs:
+#   rss_url  the feed
+#   rights   how segmentation rights were confirmed (license tag, publisher agreement and
+#            date, ...). Stored on the show (shows.rights_note). Shows without it are refused.
+#   topics   one or more topic slugs: business technology science history news politics
+#            health sports arts comedy true-crime education self-improvement parenting
+#            finance environment philosophy psychology society culture
+# Optional:
+#   title     shown until the first RSS poll replaces it with the feed's title
+#   top_show  true: every segment goes to human review (target ~10 shows)
+#   explicit  true: mark the show explicit even if its feed doesn't say so
+#
+# The entries below are placeholders, not real shows.
+
+[[shows]]
+rss_url = "https://feeds.example.com/placeholder-science-show.xml"
+title = "Placeholder Science Show"
+rights = "CC BY 4.0 per the feed's <copyright> tag, checked 2026-12-04"
+topics = ["science", "education"]
+
+[[shows]]
+rss_url = "https://feeds.example.com/placeholder-business-show.xml"
+title = "Placeholder Business Show"
+rights = "Written permission from the publisher, 2026-12-01 (ticket SEED-12)"
+topics = ["business", "finance"]
+top_show = true

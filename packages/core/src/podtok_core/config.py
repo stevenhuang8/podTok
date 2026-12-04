@@ -81,6 +81,11 @@ class Settings(BaseSettings):
     piper_voice: str = "en_US-lessac-medium"
     piper_data_dir: str = str(Path.home() / ".cache" / "podtok" / "piper")
 
+    # RSS (task 3/11): on a show's first successful poll, only its newest N episodes are
+    # queued for transcription; older ones are stored as transcript_status = skipped, so
+    # adding a show doesn't transcribe its whole back catalog.
+    rss_backlog_episodes: int = 10
+
     # Segment audio (task 9): Opus bitrate of the published files (loudness target -16 LUFS).
     segment_audio_bitrate: int = 48_000
 

@@ -1,7 +1,9 @@
 """Stage 1 of ingestion: poll podcast RSS feeds and upsert episodes.
 
 Only shows with `rights_allows_segmentation = true` are polled. New episodes are stored
-with `transcript_status = pending`, which queues them for transcription.
+with `transcript_status = pending`, which queues them for transcription. On a show's first
+poll that stores episodes, only the newest `RSS_BACKLOG_EPISODES` are queued; the rest of the back
+catalog is stored as `skipped`.
 """
 
 import logging
@@ -15,11 +17,12 @@ from typing import Any
 
 import feedparser
 import httpx
-from sqlalchemy import literal_column, select
+from sqlalchemy import exists, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from podtok_core.db import Episode, Show
+from podtok_core import get_settings
+from podtok_core.db import Episode, Show, TranscriptStatus
 
 log = logging.getLogger(__name__)
 
@@ -225,13 +228,27 @@ def fetch_feed(
 # --- Storage -------------------------------------------------------------------------------
 
 
+_OLDEST = datetime.min.replace(tzinfo=UTC)
+
+
 def upsert_episodes(
-    session: Session, show_id: uuid.UUID, episodes: Iterable[ParsedEpisode]
+    session: Session,
+    show_id: uuid.UUID,
+    episodes: Iterable[ParsedEpisode],
+    *,
+    backlog_limit: int | None = None,
 ) -> tuple[int, int]:
     """Insert new episodes and refresh metadata of known ones. Returns (added, updated).
 
-    Republished items keep their transcript status, so they are not re-processed.
+    Republished items keep their transcript status, so they are not re-processed. With
+    `backlog_limit`, only the newest that many episodes are inserted as pending; older new
+    ones are inserted as skipped.
     """
+    episodes = list(episodes)
+    keep: set[str] | None = None
+    if backlog_limit is not None:
+        newest = sorted(episodes, key=lambda e: e.published_at or _OLDEST, reverse=True)
+        keep = {e.guid for e in newest[: max(backlog_limit, 0)]}
     rows: dict[str, dict[str, Any]] = {}
     for ep in episodes:
         rows[ep.guid] = {  # last occurrence wins if a feed repeats a guid
@@ -242,6 +259,11 @@ def upsert_episodes(
             "published_at": ep.published_at,
             "audio_url": ep.audio_url,
             "duration_ms": ep.duration_ms,
+            "transcript_status": (
+                TranscriptStatus.PENDING
+                if keep is None or ep.guid in keep
+                else TranscriptStatus.SKIPPED
+            ),
         }
     if not rows:
         return 0, 0
@@ -284,8 +306,14 @@ def poll_show(
             result = ShowPollResult(show.id, "not_modified")
         else:
             feed = parse_feed(fetched.content)
+            # First episodes for this show: cap the back catalog. (Not last_fetched_at: a
+            # failed first fetch sets it too.)
+            first_poll = not session.scalar(select(exists().where(Episode.show_id == show.id)))
+            backlog = get_settings().rss_backlog_episodes if first_poll else None
             with session.begin_nested():
-                added, updated = upsert_episodes(session, show.id, feed.episodes)
+                added, updated = upsert_episodes(
+                    session, show.id, feed.episodes, backlog_limit=backlog
+                )
             _apply_feed_metadata(show, feed)
             show.feed_etag = fetched.etag
             show.feed_last_modified = fetched.last_modified
