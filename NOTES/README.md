@@ -31,6 +31,8 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 7 is done:** a Claude policy check per segment (7 categories, scores with evidence),
   auto-approval into the test pool, and a review queue with an HTML tool at
   `/admin/review` (`users.is_admin`, granted with `podtok-admin`).
+  **To revisit:** switching the check to OpenAI Moderation or Perspective (see the task 7
+  notes).
 - **Now unblocked: task 8 (spoken intros and TTS).** After it, 9 → 10 → 11 follow in order.
   16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,

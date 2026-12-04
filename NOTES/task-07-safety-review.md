@@ -158,3 +158,29 @@
 - **Moderation runs after enrichment** (the order in the task list), so a segment that will
   be rejected has already paid for enrichment. Moving the check before enrichment would
   save about one Claude call per rejected segment; that isn't worth reordering for now.
+
+## To revisit: OpenAI Moderation or Perspective instead of Claude
+
+Claude was chosen for now (see Decisions). This choice is open, to be revisited.
+
+- **OpenAI Moderation** (`omni-moderation-latest`):
+  - free, fast, purpose-built;
+  - covers hate, harassment, violence, self-harm, sexual and illicit content;
+  - **no misinformation category**;
+  - needs `OPENAI_API_KEY`.
+- **Perspective API:**
+  - free, tuned for toxicity (insult, threat, identity attack, profanity);
+  - **no misinformation, self-harm or dangerous-activity categories**;
+  - a 3,000-character request limit per call, so segments would need chunking.
+- **How to switch:**
+  - Write a second `Moderator` (`moderate/classifier.py`) that maps the provider's
+    categories onto `CATEGORIES` scores and fills `evidence` with the chunk that scored
+    highest.
+  - Pick it with a `MODERATION_BACKEND` setting, like `STT_BACKEND`.
+  - The worker, routing, queue and review tool don't change.
+- **A hybrid is also possible:** a free provider for the toxicity categories, and Claude
+  only for misinformation and dangerous content.
+- **To decide, compare** flag rates on real segments once the seed catalog (task 11)
+  exists. Look especially at false positives on news, history and health shows, which the
+  Claude rubric is built to avoid.
+
