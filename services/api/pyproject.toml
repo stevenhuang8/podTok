@@ -5,6 +5,7 @@ description = "pod_tok backend API: auth, onboarding, sessions, feed, events, li
 requires-python = ">=3.12"
 dependencies = [
     "podtok-core",
+    "podtok-ranking",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pyjwt[crypto]>=2.9",
@@ -20,6 +21,7 @@ podtok-admin = "podtok_api.cli:main"
 
 [tool.uv.sources]
 podtok-core = { workspace = true }
+podtok-ranking = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -70,7 +70,13 @@ def nearest_segments(
     if k <= 0:
         return []
     configure_ann(session, k)
-    filters = [SERVABLE_SQL, "NOT s.needs_visuals", "s.pool = ANY(CAST(:pools AS segment_pool[]))"]
+    filters = [
+        SERVABLE_SQL,
+        # The index holds no NULL embeddings, but a plan without the index would rank them.
+        "s.embedding IS NOT NULL",
+        "NOT s.needs_visuals",
+        "s.pool = ANY(CAST(:pools AS segment_pool[]))",
+    ]
     params: dict = {
         "q": _vector_literal(vector),
         "k": k,
@@ -102,7 +108,8 @@ def explain_nearest(session: Session, vector: Sequence[float], k: int = 50) -> s
     configure_ann(session, k)
     rows = session.execute(
         text(
-            f"""EXPLAIN SELECT s.id FROM segments s WHERE {SERVABLE_SQL} AND NOT s.needs_visuals
+            f"""EXPLAIN SELECT s.id FROM segments s WHERE {SERVABLE_SQL}
+            AND s.embedding IS NOT NULL AND NOT s.needs_visuals
             ORDER BY s.embedding <=> CAST(:q AS vector) LIMIT :k"""
         ),
         {"q": _vector_literal(vector), "k": k},

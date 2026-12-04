@@ -37,3 +37,25 @@ export interface OnboardingState {
   subscribed_shows: number;
   subscription_import: SubscriptionImport | null;
 }
+
+/** One segment of GET /feed (services/api/src/podtok_api/routers/feed.py). */
+export interface FeedSegment {
+  id: string;
+  episode_id: string;
+  show_id: string;
+  show_name: string;
+  artwork_url: string | null;
+  title: string | null;
+  topics: string[];
+  duration_ms: number;
+  audio_url: string;
+  intro_audio_url: string;
+  /** 384 floats, unit length: for on-device reranking after skips. */
+  embedding: number[];
+  slot: 'ranked' | 'exploration';
+}
+
+export interface Feed {
+  session_id: string;
+  segments: FeedSegment[];
+}

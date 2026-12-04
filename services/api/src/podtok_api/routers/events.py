@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from podtok_api.deps import CurrentUser, DbSession
 from podtok_api.event_stream import EventPublisher, get_event_publisher
+from podtok_api.feed_cache import FeedCache, get_feed_cache
 from podtok_api.rate_limit import RateLimiter, get_rate_limiter
 from podtok_core.db import DriveSession, EventType, PlaybackEvent, Segment
 
@@ -71,6 +72,7 @@ def ingest_events(
     user: CurrentUser,
     limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     publisher: Annotated[EventPublisher, Depends(get_event_publisher)],
+    feed_cache: Annotated[FeedCache, Depends(get_feed_cache)],
 ) -> EventBatchResult:
     events = list({e.id: e for e in body.events}.values())  # drop in-batch repeats
 
@@ -146,6 +148,8 @@ def ingest_events(
         )
     db.commit()
 
+    # A skip or a finish changes the next feed: drop the sessions' cached feeds.
+    feed_cache.invalidate(user.id, {r["session_id"] for r in new_rows if r["session_id"]})
     publisher.publish([_stream_payload(r) for r in sorted(new_rows, key=lambda r: r["ts"])])
     return EventBatchResult(
         accepted=len(events), inserted=len(new_rows), duplicates=len(events) - len(new_rows)

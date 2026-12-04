@@ -12,8 +12,9 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 8 | Spoken intros and TTS | `65b95b6` | [task-08-intros.md](task-08-intros.md) |
 | 9 | Segment audio: loudness and Opus | `834706a` | [task-09-segment-audio.md](task-09-segment-audio.md) |
 | 10 | ANN retrieval in pgvector | `720f012` | [task-10-ann-retrieval.md](task-10-ann-retrieval.md) |
-| 11 | Seed backfill tooling (run pending) | (not committed yet) | [task-11-seed-backfill.md](task-11-seed-backfill.md) |
-| 16 | Feed retrieval and heuristic ranker | (not committed yet) | [task-16-feed-ranker.md](task-16-feed-ranker.md) |
+| 11 | Seed backfill tooling (run pending) | `7a6d7bc` | [task-11-seed-backfill.md](task-11-seed-backfill.md) |
+| 16 | Feed retrieval and heuristic ranker | `7a6d7bc` | [task-16-feed-ranker.md](task-16-feed-ranker.md) |
+| 17 | Feed API (`GET /feed`) | (not committed yet) | [task-17-feed-api.md](task-17-feed-api.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -54,8 +55,11 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 16 is done:** `podtok_ranking.feed.FeedRanker` (listener embedding, 4 retrieval
   sources, heuristic score, rerank rules, exploration slots); p95 70 ms at 20k segments.
   Feed serves only segments with an intro (settles the task 10 open item).
-- **Now unblocked:** task 17 (feed API, wraps `FeedRanker`), then 21 (mobile player), then
-  22, 23 and 25.
+- **Task 17 is done:** `GET /feed` (session-checked, exclude list, limit 1–20), 60 s
+  per-request cache in Redis invalidated by new session events, `feed_requests` metrics
+  table, mobile `fetchFeed()`. Also fixed: the work queue's claim could take more rows
+  than its limit (see the task 17 notes).
+- **Now unblocked:** 21 (mobile player), then 22, 23 and 25.
 
 ## Still needed from you to run task 11 (seed backfill: 500 episodes from 50 shows)
 
@@ -88,8 +92,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   show it). Real podcast files haven't been processed.
 - **Task 10:** benchmarked on synthetic vectors only; re-check on real embeddings after
   task 11.
-- **Feed (task 17):** one `FeedRanker` per process; check session ownership; commit after
-  `generate` (it may refresh `listener_embeddings`).
+- **Task 17:** `feed_requests` has no retention yet; add one before real traffic.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
 

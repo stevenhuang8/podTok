@@ -79,10 +79,14 @@ def claim_batch(session: Session, limit: int) -> list[Claim]:
         .order_by(Episode.published_at.desc().nulls_last(), Episode.id)
         .limit(limit)
         .with_for_update(of=Episode, skip_locked=True)
+        # Chosen once: as a plain IN-subquery the planner may re-run it (LIMIT and SKIP
+        # LOCKED then pick other rows), claiming more than `limit`.
+        .cte("claimable")
+        .prefix_with("MATERIALIZED")
     )
     rows = session.execute(
         update(Episode)
-        .where(Episode.id.in_(candidates.scalar_subquery()))
+        .where(Episode.id.in_(select(candidates.c.id)))
         .values(
             transcript_status=TranscriptStatus.PROCESSING,
             transcript_started_at=func.now(),

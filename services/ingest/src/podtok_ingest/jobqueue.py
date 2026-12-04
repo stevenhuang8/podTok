@@ -62,10 +62,14 @@ class Stage:
             .order_by(*order_by, self.id)
             .limit(limit)
             .with_for_update(of=self.model, skip_locked=True)
+            # Chosen once: as a plain IN-subquery the planner may re-run it (LIMIT and
+            # SKIP LOCKED then pick other rows), claiming more than `limit`.
+            .cte("claimable")
+            .prefix_with("MATERIALIZED")
         )
         return session.execute(
             update(self.model)
-            .where(self.id.in_(candidates.scalar_subquery()))
+            .where(self.id.in_(select(candidates.c.id)))
             .values(
                 {
                     self.status: s.PROCESSING,

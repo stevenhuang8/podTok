@@ -559,6 +559,35 @@ class DailyMetric(Base):
     __table_args__ = (Index("ix_daily_metrics_metric_day", "metric", "day"),)
 
 
+class FeedRequest(Base):
+    """One GET /feed (task 17): what was served and how long it took, for metrics."""
+
+    __tablename__ = "feed_requests"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("drive_sessions.id", ondelete="CASCADE")
+    )
+    segment_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), default=list, server_default=text("'{}'"), nullable=False
+    )
+    requested: Mapped[int] = mapped_column(Integer, nullable=False)  # the limit asked for
+    candidates: Mapped[int | None] = mapped_column(Integer)  # null when served from cache
+    # What the listener embedding came from: history, interests, blend, cached, none.
+    listener: Mapped[str | None] = mapped_column(String(16))
+    cache_hit: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    latency_ms: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        Index("ix_feed_requests_created_at", "created_at"),
+        Index("ix_feed_requests_user_id_created_at", "user_id", "created_at"),
+    )
+
+
 class LLMCache(Base):
     """LLM responses keyed by a hash of model + prompt, so re-runs don't pay twice."""
 
