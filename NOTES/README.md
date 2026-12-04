@@ -10,6 +10,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 6 | Segment enrichment | `b5a56c4` | [task-06-enrichment.md](task-06-enrichment.md) |
 | 7 | Safety checks and human review queue | `3b69daf` | [task-07-safety-review.md](task-07-safety-review.md) |
 | 8 | Spoken intros and TTS | `65b95b6` | [task-08-intros.md](task-08-intros.md) |
+| 9 | Segment audio: loudness and Opus | `TBD` | [task-09-segment-audio.md](task-09-segment-audio.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -37,8 +38,9 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 8 is done:** "Show: topic, N minutes." intros (Claude topic, code-assembled), OpenAI
   TTS by default or local Piper (`TTS_BACKEND`), Ogg Opus in S3 under `intros/`, cached by
   content. OpenAI TTS hasn't been run for real (no `OPENAI_API_KEY` here); Piper has.
-- **Now unblocked: task 9 (transcoding, loudness normalization, CDN upload).** After it,
-  10 → 11 follow in order.
+- **Task 9 is done:** approved segments are cut, normalized to -16 LUFS (true peak ≤ -1.5
+  dBTP), encoded Opus 48 kbps and uploaded to `segments/{id}.opus`.
+- **Now unblocked: task 10 (pgvector indexing).** Then 11 (seed catalog backfill).
   16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).

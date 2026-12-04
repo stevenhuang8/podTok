@@ -111,6 +111,14 @@ the topic (`INTRO_MODEL`); the voice is OpenAI TTS (`TTS_BACKEND=openai`, needs
 `uv sync --all-packages --extra local-tts`; the voice downloads on first use). Intros are
 Ogg Opus files in the audio bucket under `intros/`, shared between identical scripts.
 
+## Segment audio
+
+`make publish` (or `uv run podtok-ingest publish [--limit 20] [--loop]`) cuts each approved
+segment out of its episode, normalizes it to -16 LUFS (EBU R128, true peak under
+-1.5 dBTP), encodes Opus (48 kHz mono, `SEGMENT_AUDIO_BITRATE`, default 48 kbps: about
+350 KB a minute) and uploads it to `segments/{segment_id}.opus` in the audio bucket. All
+done with PyAV's bundled FFmpeg; no ffmpeg install is needed.
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the

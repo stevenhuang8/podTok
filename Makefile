@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin intros
+.PHONY: up down reset-infra ps sync lint format test api check-infra migrate migration metrics transcribe segment enrich moderate admin intros publish
 
 up:            ## Start Postgres, Redis and S3 storage (SeaweedFS)
 	$(COMPOSE) up -d --wait
@@ -63,6 +63,9 @@ moderate:      ## Safety-check enriched segments: approve, or send to human revi
 
 intros:        ## Spoken intros for approved segments (TTS_BACKEND=openai|piper; LIMIT=20)
 	uv run podtok-ingest intros --limit $(or $(LIMIT),20)
+
+publish:       ## Cut, normalize (-16 LUFS) and upload approved segments' audio (LIMIT=20)
+	uv run podtok-ingest publish --limit $(or $(LIMIT),20)
 
 admin:         ## Grant review-tool access: make admin EMAIL=you@example.com
 	uv run podtok-admin grant $(EMAIL)

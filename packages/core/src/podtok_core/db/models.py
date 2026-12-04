@@ -103,6 +103,13 @@ class IntroStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class AudioStatus(enum.StrEnum):
+    PENDING = "pending"  # waits for review_status = approved
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class ReviewStatus(enum.StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -408,6 +415,20 @@ class Segment(Base):
     )
     intro_error: Mapped[str | None] = mapped_column(Text)
     intro_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Segment audio file (task 9): audio_url above; loudness of the published file (the
+    # source's is loudness_lufs), plus bookkeeping.
+    audio_loudness_lufs: Mapped[float | None] = mapped_column(Float)
+    audio_status: Mapped[AudioStatus] = mapped_column(
+        _pg_enum(AudioStatus, "audio_status"),
+        default=AudioStatus.PENDING,
+        server_default=AudioStatus.PENDING.value,
+        nullable=False,
+    )
+    audio_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    audio_error: Mapped[str | None] = mapped_column(Text)
+    audio_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
 
     episode: Mapped[Episode] = relationship(back_populates="segments")
@@ -420,6 +441,7 @@ class Segment(Base):
         Index("ix_segments_enrich_status", "enrich_status"),
         Index("ix_segments_moderation_status", "moderation_status"),
         Index("ix_segments_intro_status", "intro_status"),
+        Index("ix_segments_audio_status", "audio_status"),
         Index(
             "ix_segments_embedding_hnsw",
             "embedding",

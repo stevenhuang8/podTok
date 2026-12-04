@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     piper_voice: str = "en_US-lessac-medium"
     piper_data_dir: str = str(Path.home() / ".cache" / "podtok" / "piper")
 
+    # Segment audio (task 9): Opus bitrate of the published files (loudness target -16 LUFS).
+    segment_audio_bitrate: int = 48_000
+
 
 @lru_cache
 def get_settings() -> Settings:
