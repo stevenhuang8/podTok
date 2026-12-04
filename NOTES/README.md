@@ -44,9 +44,44 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 10 is done:** a partial HNSW index over servable segments,
   `podtok_ranking.retrieval.nearest_segments` (ef_search ≥ 200, iterative scan for filters),
   `make ann-bench`, and `make reindex`.
-- **Now unblocked: task 11 (seed catalog backfill)**, and task 16 (feed ranker) once 13 and
-  15 are done (they are). Run `make reindex` after the task 11 backfill.
-  16 and 17 need 10; 21 needs 17; 22, 23 and 25 need 21.
+- **Now unblocked:** task 11 (seed catalog backfill; it needs your decisions below) and
+  task 16 (feed ranker; 10, 13 and 15 are done).
+  - After 16: 17 (feed API), then 21 (mobile player), then 22, 23 and 25.
+
+## Decisions needed before task 11 (seed backfill: 500 episodes from 50 shows)
+
+1. **Which 50 shows, with rights confirmed.** Each show is added with
+   `podtok-ingest shows add RSS_URL --allow-segmentation [--top-show]`. Nothing is segmented
+   without the rights flag. Every segment of a `--top-show` show goes to human review
+   (task 7), so decide how many top shows you can review.
+2. **Speech-to-text engine** (`STT_BACKEND`):
+   - Deepgram: about $100 for 500 episodes, fast, the best speaker labels; needs
+     `DEEPGRAM_API_KEY`.
+   - Local faster-whisper: free, but slow on this Mac (hours to days for 500 hour-long
+     episodes); speaker labels need `HF_TOKEN`.
+3. **Intro voice** (`TTS_BACKEND`): set `OPENAI_API_KEY` for OpenAI TTS (about $0.0003 per
+   intro; never run for real yet), or use local Piper (works, verified in task 8).
+
+**Also expected in task 11 (no decision needed):**
+
+- **Claude costs:** about $0.01–0.02 per segment each for segmentation, enrichment and
+  moderation. For roughly 5,000 segments, that is about $100–200 in total.
+- **Storage:** about 350 KB per minute of segment audio; roughly 1–2 GB for the seed catalog.
+- **After the backfill:** run `make reindex` (the HNSW graph is better built in bulk; task
+  10), then re-check `make ann-bench`-style recall on real embeddings.
+
+## Open items from earlier tasks
+
+- **Task 7:** the moderation provider is to be revisited (OpenAI Moderation or Perspective;
+  see the task 7 notes). The review page hasn't been clicked through in a browser.
+- **Task 8:** OpenAI TTS hasn't been run for real, and nobody has listened to the intros by
+  ear (whisper transcription stood in).
+- **Task 9:** Ogg Opus playback hasn't been tried in a browser or on a phone (task 21 will
+  show it). Real podcast files haven't been processed.
+- **Task 10:** benchmarked on synthetic vectors only; re-check on real embeddings after
+  task 11.
+- **Feed (tasks 16 and 17):** serve only `review_status = 'approved'` (excludes rejected);
+  decide whether to require `intro_audio_url`; use `nearest_segments` for ANN.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
 
