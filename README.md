@@ -102,6 +102,15 @@ account that has admin access: sign up, then `make admin EMAIL=you@example.com` 
 `uv run podtok-admin grant|revoke|list`). Its JSON routes are `GET /admin/review-queue`,
 `GET /admin/segments/{id}` and `POST /admin/segments/{id}/review`.
 
+## Spoken intros
+
+`make intros` (or `uv run podtok-ingest intros [--backend openai|piper] [--limit 20] [--loop]`)
+gives every approved segment a 3-5 second intro, "Show: topic, N minutes.". Claude writes
+the topic (`INTRO_MODEL`); the voice is OpenAI TTS (`TTS_BACKEND=openai`, needs
+`OPENAI_API_KEY`) or Piper running locally (`TTS_BACKEND=piper`, after
+`uv sync --all-packages --extra local-tts`; the voice downloads on first use). Intros are
+Ogg Opus files in the audio bucket under `intros/`, shared between identical scripts.
+
 ## Metrics
 
 `make metrics` computes yesterday's v1 success metrics into `daily_metrics` and prints the

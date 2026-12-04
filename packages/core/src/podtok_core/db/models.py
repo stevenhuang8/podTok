@@ -96,6 +96,13 @@ class ModerationStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class IntroStatus(enum.StrEnum):
+    PENDING = "pending"  # waits for review_status = approved
+    PROCESSING = "processing"
+    DONE = "done"
+    FAILED = "failed"
+
+
 class ReviewStatus(enum.StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -388,6 +395,19 @@ class Segment(Base):
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_notes: Mapped[str | None] = mapped_column(Text)
+    # Spoken intro (task 8): intro_text and intro_audio_url above, plus bookkeeping.
+    intro_duration_ms: Mapped[int | None] = mapped_column(Integer)
+    intro_status: Mapped[IntroStatus] = mapped_column(
+        _pg_enum(IntroStatus, "intro_status"),
+        default=IntroStatus.PENDING,
+        server_default=IntroStatus.PENDING.value,
+        nullable=False,
+    )
+    intro_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+    intro_error: Mapped[str | None] = mapped_column(Text)
+    intro_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
 
     episode: Mapped[Episode] = relationship(back_populates="segments")
@@ -399,6 +419,7 @@ class Segment(Base):
         Index("ix_segments_review_status_pool", "review_status", "pool"),
         Index("ix_segments_enrich_status", "enrich_status"),
         Index("ix_segments_moderation_status", "moderation_status"),
+        Index("ix_segments_intro_status", "intro_status"),
         Index(
             "ix_segments_embedding_hnsw",
             "embedding",

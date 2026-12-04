@@ -70,6 +70,17 @@ class Settings(BaseSettings):
     moderation_model: str = "claude-opus-5-5"
     moderation_threshold: float = 0.5
 
+    # Spoken intros (task 8). Claude writes the topic phrase; TTS_BACKEND picks the voice
+    # engine: "openai" (hosted, needs OPENAI_API_KEY) or "piper" (local, the local-tts extra).
+    intro_model: str = "claude-opus-5-5"
+    intro_max_ms: int = 7_000  # longer intros are regenerated with a shorter script
+    tts_backend: str = "openai"
+    openai_api_key: str | None = None
+    openai_tts_model: str = "gpt-4o-mini-tts"
+    openai_tts_voice: str = "alloy"
+    piper_voice: str = "en_US-lessac-medium"
+    piper_data_dir: str = str(Path.home() / ".cache" / "podtok" / "piper")
+
 
 @lru_cache
 def get_settings() -> Settings:

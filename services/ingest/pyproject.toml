@@ -12,6 +12,8 @@ dependencies = [
     "fastembed>=0.9",
     "httpx>=0.27",
     "numpy>=2",
+    "boto3>=1.35",
+    "openai>=1.60",
     "podtok-core",
 ]
 
@@ -20,6 +22,8 @@ dependencies = [
 local-stt = ["faster-whisper>=1.1"]
 # Speaker diarization for the local backend; pulls in PyTorch.
 diarization = ["pyannote.audio>=3.3"]
+# Local text-to-speech for intros (TTS_BACKEND=piper). Voices download on first use.
+local-tts = ["piper-tts>=1.3"]
 
 [project.scripts]
 podtok-ingest = "podtok_ingest.cli:main"

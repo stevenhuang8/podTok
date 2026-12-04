@@ -171,6 +171,44 @@ def _cmd_moderate(args: argparse.Namespace) -> int:
             time.sleep(args.interval)
 
 
+def _cmd_intros(args: argparse.Namespace) -> int:
+    from podtok_core import get_settings
+    from podtok_ingest.intro import get_synthesizer, get_topic_writer
+    from podtok_ingest.intro.worker import run_batch
+    from podtok_ingest.storage import S3Store
+
+    settings = get_settings()
+    try:
+        synth = get_synthesizer(args.backend, settings)
+    except ValueError as exc:
+        log.error("%s", exc)
+        return 2
+    writer = get_topic_writer(session_scope, settings)
+    store = S3Store.from_settings(settings)
+    while True:
+        summary = run_batch(
+            session_scope,
+            writer,
+            synth,
+            store,
+            max_ms=settings.intro_max_ms,
+            limit=args.limit,
+        )
+        mean = sum(summary.seconds) / len(summary.seconds) if summary.seconds else 0.0
+        log.info(
+            "made %d intros (%.1f s each on average), retrying %d, failed %d",
+            len(summary.done),
+            mean,
+            len(summary.retrying),
+            len(summary.failed),
+        )
+        idle = not (summary.done or summary.retrying or summary.failed)
+        if not args.loop:
+            return 1 if summary.failed and not summary.done else 0
+        if idle:
+            time.sleep(args.interval)
+
+
 def _cmd_shows_add(args: argparse.Namespace) -> int:
     with session_scope() as session:
         show = session.scalar(select(Show).where(Show.rss_url == args.rss_url))
@@ -245,6 +283,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     moderate.add_argument("--interval", type=int, default=300)
     moderate.set_defaults(func=_cmd_moderate)
+
+    intros = stages.add_parser("intros", help="spoken intros for approved segments")
+    intros.add_argument(
+        "--backend",
+        choices=["openai", "piper"],
+        help="text-to-speech engine (default: TTS_BACKEND, else openai)",
+    )
+    intros.add_argument("--limit", type=int, default=20, help="segments per batch")
+    intros.add_argument(
+        "--loop", action="store_true", help="keep going; sleep --interval when idle"
+    )
+    intros.add_argument("--interval", type=int, default=300)
+    intros.set_defaults(func=_cmd_intros)
 
     shows = stages.add_parser("shows", help="manage the show catalog")
     shows_cmds = shows.add_subparsers(dest="shows_command", required=True)
