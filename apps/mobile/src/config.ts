@@ -18,3 +18,7 @@ export const API_URL: string = __DEV__
   : PRODUCTION_API_URL;
 
 export const REQUEST_TIMEOUT_MS = 15_000;
+
+/** Legal pages linked from Settings → About. Placeholders until the site exists. */
+export const PRIVACY_POLICY_URL = 'https://podtok.invalid/privacy';
+export const TERMS_URL = 'https://podtok.invalid/terms';

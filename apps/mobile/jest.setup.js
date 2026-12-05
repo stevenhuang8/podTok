@@ -22,10 +22,16 @@ global.FormData = require('react-native/Libraries/Network/FormData').default;
 jest.mock('react-native-track-player', () => ({
   __esModule: true,
   default: {
-    setupPlayer: jest.fn(),
-    updateOptions: jest.fn(),
+    setupPlayer: jest.fn(async () => undefined),
+    updateOptions: jest.fn(async () => undefined),
     registerPlaybackService: jest.fn(),
     addEventListener: jest.fn(() => ({ remove: jest.fn() })),
+    load: jest.fn(async () => undefined),
+    play: jest.fn(async () => undefined),
+    pause: jest.fn(async () => undefined),
+    reset: jest.fn(async () => undefined),
+    seekTo: jest.fn(async () => undefined),
+    getProgress: jest.fn(async () => ({ position: 0, duration: 0, buffered: 0 })),
   },
   Capability: {},
   Event: {},

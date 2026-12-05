@@ -2,10 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AxiosError } from 'axios';
 
 import type { PlaybackEvent } from '../src/api/types';
-import { BATCH_SIZE, EventQueue } from '../src/player/eventQueue';
+import {
+  BATCH_SIZE,
+  EventQueue,
+  eventStorageKey,
+} from '../src/player/eventQueue';
 import { cacheFileName } from '../src/player/audioCache';
 
-const STORAGE_KEY = 'podtok.events.v1';
+const STORAGE_KEY = 'podtok.events.v1'; // the default key (tests construct EventQueue without a user)
 
 const event = (type: PlaybackEvent['type'] = 'play') => ({
   type,
@@ -103,4 +107,29 @@ test('cache file names are stable, distinct and keep the extension', () => {
   expect(a).not.toBe(cacheFileName('https://cdn.test/a/seg.mp3?sig=2'));
   expect(a).toMatch(/\.mp3$/);
   expect(cacheFileName('https://cdn.test/x')).toMatch(/\.audio$/);
+});
+
+test("one user's unsent events are never sent with another user's queue", async () => {
+  const a = new EventQueue(async () => {
+    throw httpError(503);
+  }, eventStorageKey('user-a'));
+  a.log(event('skip'));
+  await a.flush();
+  await new Promise<void>(r => setImmediate(r));
+
+  const sentByB: PlaybackEvent[] = [];
+  const b = new EventQueue(async batch => {
+    sentByB.push(...batch);
+  }, eventStorageKey('user-b'));
+  b.log(event('complete'));
+  await b.flush();
+  expect(sentByB.map(e => e.type)).toEqual(['complete']);
+  expect(b.recent.map(e => e.type)).toEqual(['complete']);
+
+  const sentByA: PlaybackEvent[] = [];
+  const aAgain = new EventQueue(async batch => {
+    sentByA.push(...batch);
+  }, eventStorageKey('user-a'));
+  await aAgain.flush();
+  expect(sentByA.map(e => e.type)).toEqual(['skip']);
 });

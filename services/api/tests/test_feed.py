@@ -334,3 +334,31 @@ def test_redis_feed_cache_fails_open():
     assert cache.get(user, session, "k") is None
     cache.put(user, session, "k", "{}")
     cache.invalidate(user, {session})
+
+
+def test_switching_family_mode_drops_cached_feeds(
+    client, db, catalog, auth_headers, session_id, counting_ranker
+):
+    explicit = list(catalog.values())[::2]
+    db.execute(update(Segment).where(Segment.id.in_(explicit)).values(explicit=True))
+    before = get_feed(client, auth_headers, session_id, limit=20).json()["segments"]
+    assert {s["id"] for s in before} & {str(e) for e in explicit}
+
+    assert client.patch("/me", headers=auth_headers, json={"family_mode": True}).status_code == 200
+    after = get_feed(client, auth_headers, session_id, limit=20).json()["segments"]
+    assert counting_ranker.calls == 2  # not the cached pre-switch feed
+    assert not {s["id"] for s in after} & {str(e) for e in explicit}
+
+    # Sending the same value again changes nothing and keeps the cache.
+    client.patch("/me", headers=auth_headers, json={"family_mode": True})
+    get_feed(client, auth_headers, session_id, limit=20)
+    assert counting_ranker.calls == 2
+
+
+def test_changing_interests_drops_cached_feeds(
+    client, db, catalog, auth_headers, session_id, counting_ranker
+):
+    get_feed(client, auth_headers, session_id)
+    onboard(client, db, auth_headers, "history")
+    get_feed(client, auth_headers, session_id)
+    assert counting_ranker.calls == 2

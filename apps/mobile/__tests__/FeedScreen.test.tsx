@@ -2,15 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import React from 'react';
 
-import {
-  continueEpisode,
-  endSession,
-  saveToLibrary,
-  startSession,
-} from '../src/api/drive';
-import { fetchFeed } from '../src/api/feed';
 import { EventQueue } from '../src/player/eventQueue';
-import { PlayerProvider } from '../src/player/PlayerContext';
+import { PlayerProvider, playerApi } from '../src/player/PlayerContext';
 import { PlayerController } from '../src/player/PlayerController';
 import { FeedScreen, formatTime } from '../src/screens/main/FeedScreen';
 import { fakeApi } from '../test-utils/fakeApi';
@@ -52,13 +45,7 @@ function setup() {
     engine,
     cache: new MemoryCache(),
     events,
-    api: {
-      startSession,
-      endSession,
-      fetchFeed,
-      continueEpisode,
-      saveToLibrary,
-    },
+    api: playerApi,
     every: () => () => undefined,
   });
   return { segs, requests, engine, events, player };
@@ -71,7 +58,7 @@ beforeEach(async () => {
 test('start a drive, hear the intro, skip, save, end the drive', async () => {
   const { segs, requests, engine, player } = setup();
   await render(
-    <PlayerProvider player={player}>
+    <PlayerProvider userId="test-user" player={player}>
       <FeedScreen />
     </PlayerProvider>,
   );
@@ -123,7 +110,7 @@ test('a failed start shows an error and can be retried', async () => {
   const { player } = setup();
   fakeApi({ 'POST /sessions': () => ({ status: 503 }) });
   await render(
-    <PlayerProvider player={player}>
+    <PlayerProvider userId="test-user" player={player}>
       <FeedScreen />
     </PlayerProvider>,
   );

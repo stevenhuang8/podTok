@@ -6,7 +6,15 @@ import { postEvents } from '../api/drive';
 import type { PlaybackEvent } from '../api/types';
 import { uuid4 } from './uuid';
 
-const STORAGE_KEY = 'podtok.events.v1';
+const STORAGE_PREFIX = 'podtok.events.v1';
+const RECENT = 50;
+
+/**
+ * Events are stored per user: one listener's unsent events must never be uploaded with
+ * another listener's token after a sign-out and sign-in on the same phone.
+ */
+export const eventStorageKey = (userId: string) =>
+  `${STORAGE_PREFIX}.${userId}`;
 export const MAX_STORED_EVENTS = 2000; // oldest are dropped beyond this (a long offline spell)
 export const BATCH_SIZE = 100; // the server's limit per POST /events
 export const FLUSH_INTERVAL_MS = 30_000;
@@ -29,11 +37,14 @@ export class EventQueue implements EventLog {
   private pending: PlaybackEvent[] = [];
   private readonly loaded: Promise<void>;
   private flushing: Promise<void> | null = null;
+  /** The last few events logged (sent or not), newest first: Settings' debug view. */
+  recent: PlaybackEvent[] = [];
 
   constructor(
     private readonly send: (
       events: PlaybackEvent[],
     ) => Promise<unknown> = postEvents,
+    private readonly storageKey = STORAGE_PREFIX,
   ) {
     this.loaded = this.load();
   }
@@ -44,11 +55,13 @@ export class EventQueue implements EventLog {
 
   log(event: NewEvent): void {
     const { ts, ...rest } = event;
-    this.pending.push({
+    const full: PlaybackEvent = {
       ...rest,
       id: uuid4(),
       ts: (ts ?? new Date()).toISOString(),
-    });
+    };
+    this.pending.push(full);
+    this.recent = [full, ...this.recent].slice(0, RECENT);
     if (this.pending.length > MAX_STORED_EVENTS) {
       this.pending.splice(0, this.pending.length - MAX_STORED_EVENTS);
     }
@@ -96,7 +109,7 @@ export class EventQueue implements EventLog {
 
   private async load(): Promise<void> {
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      const raw = await AsyncStorage.getItem(this.storageKey);
       const stored: PlaybackEvent[] = raw ? JSON.parse(raw) : [];
       const known = new Set(this.pending.map(e => e.id));
       // Events logged before loading finished go after the stored ones.
@@ -107,7 +120,7 @@ export class EventQueue implements EventLog {
   }
 
   private persist(): void {
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(this.pending)).catch(
+    AsyncStorage.setItem(this.storageKey, JSON.stringify(this.pending)).catch(
       () => undefined,
     );
   }

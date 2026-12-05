@@ -9,12 +9,16 @@ answered with the feed from before the skip. New events for a session drop its e
 import logging
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Protocol
 
 import redis
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from podtok_api.redis_client import get_redis
+from podtok_core.db import FeedRequest
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +102,22 @@ class InMemoryFeedCache:
     def invalidate(self, user_id, session_ids):
         for s in session_ids:
             self.entries.pop(_key(user_id, s), None)
+
+
+def invalidate_user_feeds(db: Session, cache: FeedCache, user_id: uuid.UUID) -> None:
+    """Drop every cached feed of this user, after a change that affects all of them
+    (family mode, interests). Only sessions with a feed request in the last TTL can have
+    entries, and `feed_requests` records those."""
+    since = datetime.now(UTC) - timedelta(seconds=FEED_TTL_S + 5)
+    sessions = set(
+        db.scalars(
+            select(FeedRequest.session_id)
+            .where(FeedRequest.user_id == user_id, FeedRequest.created_at >= since)
+            .distinct()
+        )
+    )
+    if sessions:
+        cache.invalidate(user_id, sessions)
 
 
 @lru_cache

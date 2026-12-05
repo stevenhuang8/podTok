@@ -98,9 +98,30 @@ export class MemoryCache implements AudioCache {
     this.prefetched.push(urls);
     urls.forEach(u => this.cached.add(u));
   }
+  async clear() {
+    this.cached.clear();
+  }
 }
 
 let counter = 0;
+export const DIM = 32;
+
+/** A unit vector along `axis`: different axes are orthogonal (similarity 0). */
+export function axis(i: number, dim = DIM): number[] {
+  const v = new Array(dim).fill(0);
+  v[i % dim] = 1;
+  return v;
+}
+
+/** A unit vector at cosine `similarity` to axis(i), leaning towards axis(j). */
+export function near(i: number, similarity: number, j = i + 1): number[] {
+  const v = axis(i);
+  v[j % DIM] = Math.sqrt(1 - similarity * similarity);
+  v[i % DIM] = similarity;
+  return v;
+}
+
+/** Each segment gets its own direction, so by default no two are similar. */
 export function segment(overrides: Partial<FeedSegment> = {}): FeedSegment {
   counter += 1;
   const n = String(counter).padStart(12, '0');
@@ -117,7 +138,7 @@ export function segment(overrides: Partial<FeedSegment> = {}): FeedSegment {
     duration_ms: 300_000,
     audio_url: `https://cdn.test/seg-${counter}.mp3`,
     intro_audio_url: `https://cdn.test/intro-${counter}.mp3`,
-    embedding: [1, 0, 0],
+    embedding: axis(counter),
     slot: 'ranked',
     ...overrides,
   };
@@ -127,6 +148,7 @@ export function fakePlayerApi(batches: FeedSegment[][]) {
   const feeds: Array<{ exclude?: string[]; limit?: number }> = [];
   const saves: Array<[string, number]> = [];
   const continues: Array<[string, number]> = [];
+  const positions: Array<[string, number]> = [];
   const ended: string[] = [];
   const api: PlayerApi = {
     startSession: async () => ({
@@ -160,8 +182,11 @@ export function fakePlayerApi(batches: FeedSegment[][]) {
     saveToLibrary: async (episodeId, positionMs) => {
       saves.push([episodeId, positionMs]);
     },
+    updateLibraryPosition: async (episodeId, positionMs) => {
+      positions.push([episodeId, positionMs]);
+    },
   };
-  return { api, feeds, saves, continues, ended };
+  return { api, feeds, saves, continues, positions, ended };
 }
 
 /** A controller over fakes, with a hand-driven clock (`clock.t`) and no timers. */

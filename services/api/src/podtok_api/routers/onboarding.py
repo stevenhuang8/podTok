@@ -3,12 +3,13 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from podtok_api.deps import CurrentUser, DbSession
+from podtok_api.feed_cache import FeedCache, get_feed_cache, invalidate_user_feeds
 from podtok_api.opml import MAX_OPML_BYTES, OpmlError, feed_url_variants, parse_opml_feed_urls
 from podtok_core.db import (
     InterestSource,
@@ -105,6 +106,7 @@ def _match_shows(db: DbSession, feed_urls: list[str]) -> tuple[list[uuid.UUID], 
 def complete_onboarding(
     db: DbSession,
     user: CurrentUser,
+    cache: Annotated[FeedCache, Depends(get_feed_cache)],
     topic_ids: Annotated[list[int], Form()] = [],  # noqa: B006 (FastAPI copies defaults)
     family_mode: Annotated[bool, Form()] = False,
     opml_file: Annotated[UploadFile | None, File()] = None,
@@ -131,16 +133,22 @@ def complete_onboarding(
                 .values([{"user_id": user.id, "show_id": s} for s in show_ids])
                 .on_conflict_do_nothing()
             )
-            show_topic_ids = db.scalars(
-                select(ShowTopic.topic_id).where(ShowTopic.show_id.in_(show_ids)).distinct()
-            )
-            for topic_id in show_topic_ids:
-                weights.setdefault(topic_id, SUBSCRIPTION_TOPIC_WEIGHT)
         subscription_import = SubscriptionImport(
             feeds_in_file=len(feed_urls),
             matched_shows=len(show_ids),
             unmatched_feed_urls=unmatched[:50],
         )
+
+    # Topics of every show the listener subscribes to (this import and earlier ones), so
+    # re-posting from Settings without a file keeps the interests from subscriptions.
+    show_topic_ids = db.scalars(
+        select(ShowTopic.topic_id)
+        .join(UserSubscription, UserSubscription.show_id == ShowTopic.show_id)
+        .where(UserSubscription.user_id == user.id)
+        .distinct()
+    )
+    for topic_id in show_topic_ids:
+        weights.setdefault(topic_id, SUBSCRIPTION_TOPIC_WEIGHT)
 
     db.execute(
         delete(UserInterest).where(
@@ -173,6 +181,7 @@ def complete_onboarding(
     user.family_mode = family_mode
     user.onboarding_completed = True
     db.commit()
+    invalidate_user_feeds(db, cache, user.id)
 
     state = _state(db, user)
     state.subscription_import = subscription_import

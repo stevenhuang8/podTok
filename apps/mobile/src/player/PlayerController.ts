@@ -3,10 +3,12 @@ import type {
   EpisodeContinue,
   Feed,
   FeedSegment,
+  LibraryItem,
 } from '../api/types';
 import type { AudioCache } from './audioCache';
 import type { AudioEngine, RemoteCommand, TrackInfo } from './engine';
 import type { EventLog } from './eventQueue';
+import { RECENT_SKIPS, splitSimilar } from './rerank';
 
 /** Refill the queue from GET /feed when fewer than this many segments are waiting. */
 export const MIN_QUEUE = 3;
@@ -17,6 +19,8 @@ export const FEED_BATCH = 10;
 export const PLAY_EVENT_EVERY_S = 10;
 /** Listened to at least this share of a segment: it counts as complete. */
 export const COMPLETE_FRACTION = 0.9;
+/** While a library episode plays, its position is saved this often (and on pause/stop). */
+export const LIBRARY_SAVE_EVERY_MS = 15_000;
 /** Back rewinds this far; within the first BACK_TO_PREVIOUS_MS it goes to the previous item. */
 export const REWIND_MS = 15_000;
 export const BACK_TO_PREVIOUS_MS = 3_000;
@@ -38,6 +42,7 @@ export interface PlayerApi {
   }): Promise<Feed>;
   continueEpisode(episodeId: string, fromMs: number): Promise<EpisodeContinue>;
   saveToLibrary(episodeId: string, positionMs: number): Promise<void>;
+  updateLibraryPosition(episodeId: string, positionMs: number): Promise<void>;
 }
 
 export interface PlayerDeps {
@@ -66,8 +71,10 @@ export interface PlayerState {
   sessionId: string | null;
   phase: Phase | null;
   current: FeedSegment | null;
-  /** The full episode, after "keep going". */
+  /** The full episode, after "keep going" or from the library. */
   episode: EpisodeContinue | null;
+  /** Set while a saved episode from the library plays (`current` is then null). */
+  library: LibraryItem | null;
   positionMs: number;
   durationMs: number;
   upcoming: number;
@@ -85,6 +92,7 @@ const IDLE: PlayerState = {
   phase: null,
   current: null,
   episode: null,
+  library: null,
   positionMs: 0,
   durationMs: 0,
   upcoming: 0,
@@ -107,9 +115,18 @@ export class PlayerController {
   private readonly listeners = new Set<(s: PlayerState) => void>();
   private chain: Promise<void> = Promise.resolve();
   private cleanups: Array<() => void> = [];
+  private lastLibrarySaveAt = 0;
   private stopTicking: (() => void) | null = null;
 
+  /** Upcoming segments, in rank order. */
   private queue: FeedSegment[] = [];
+  /**
+   * Segments too similar to something skipped this drive (task 22): played only after
+   * `queue`, and only once a refill has had a chance to bring better ones.
+   */
+  private demoted: FeedSegment[] = [];
+  private rank = new Map<string, number>(); // arrival order, the feed's ranking
+  private recentSkips: number[][] = []; // embeddings of the last few skipped segments
   private history: FeedSegment[] = [];
   private known = new Set<string>(); // every segment id this drive has received
   private refilling: Promise<void> | null = null;
@@ -148,13 +165,21 @@ export class PlayerController {
     return this.deps.events;
   }
 
+  get cache(): AudioCache {
+    return this.deps.cache;
+  }
+
   subscribe = (listener: (s: PlayerState) => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
 
   private set(patch: Partial<PlayerState>): void {
-    this.state = { ...this.state, upcoming: this.queue.length, ...patch };
+    this.state = {
+      ...this.state,
+      upcoming: this.queue.length + this.demoted.length,
+      ...patch,
+    };
     this.listeners.forEach(l => l(this.state));
   }
 
@@ -173,6 +198,7 @@ export class PlayerController {
       if (this.state.sessionId) {
         return;
       }
+      await this.saveLibraryPosition();
       this.set({ ...IDLE, status: 'starting' });
       try {
         await this.deps.engine.setup();
@@ -199,17 +225,25 @@ export class PlayerController {
   endDrive(): Promise<void> {
     return this.run(async () => {
       const sessionId = this.state.sessionId;
-      if (!sessionId) {
+      if (!sessionId && !this.state.library) {
         return;
       }
+      await this.saveLibraryPosition();
       this.detach();
       await this.deps.engine.stop().catch(() => undefined);
+      if (!sessionId) {
+        this.set({ ...IDLE });
+        return;
+      }
       this.deps.events.log({
         type: 'drive_end',
         session_id: sessionId,
         segment_id: null,
       });
       this.queue = [];
+      this.demoted = [];
+      this.rank.clear();
+      this.recentSkips = [];
       this.history = [];
       this.known.clear();
       this.set({ ...IDLE });
@@ -226,6 +260,9 @@ export class PlayerController {
   }
 
   private attach(): void {
+    if (this.cleanups.length > 0) {
+      return; // already listening (a library episode started before the drive)
+    }
     const { engine } = this.deps;
     this.cleanups = [
       engine.onEnded(() => this.run(() => this.trackEnded())),
@@ -249,6 +286,7 @@ export class PlayerController {
       if (this.state.status === 'playing') {
         await this.deps.engine.pause();
         this.set({ status: 'paused' });
+        await this.saveLibraryPosition();
       } else if (this.state.status === 'paused') {
         await this.deps.engine.play();
         this.set({ status: 'playing' });
@@ -260,6 +298,10 @@ export class PlayerController {
   skip(): Promise<void> {
     const pressedAt = this.now();
     return this.run(async () => {
+      if (this.state.library) {
+        await this.leaveLibrary();
+        return;
+      }
       if (!this.state.current) {
         return;
       }
@@ -279,9 +321,11 @@ export class PlayerController {
         return;
       }
       const positionMs = await this.segmentPositionMs();
+      const moved = this.avoidSimilar(this.state.current);
       this.logFor(this.state.current, 'skip', {
         position_ms: positionMs,
         seconds_played: this.roundedSeconds(),
+        metadata: { reranked: moved },
       });
       this.lastSkip = {
         segment: this.state.current,
@@ -297,6 +341,13 @@ export class PlayerController {
   back(): Promise<void> {
     return this.run(async () => {
       const { phase, current } = this.state;
+      if (this.state.library) {
+        const { positionMs } = await this.deps.engine.getProgress();
+        const to = Math.max(0, positionMs - REWIND_MS);
+        await this.deps.engine.seekTo(to);
+        this.set({ positionMs: to });
+        return;
+      }
       if (!current) {
         return;
       }
@@ -335,9 +386,11 @@ export class PlayerController {
       }
       this.lastSkip = null;
       if (phase !== 'episode') {
+        const moved = this.avoidSimilar(current);
         this.logFor(current, 'not_for_me', {
           position_ms: await this.segmentPositionMs(),
           seconds_played: this.roundedSeconds(),
+          metadata: { reranked: moved },
         });
       }
       this.set({ notice: 'Got it — less like that' });
@@ -460,6 +513,92 @@ export class PlayerController {
     });
   }
 
+  /**
+   * Play a saved episode from where the listener left off (Library screen). During a
+   * drive, the drive's current segment is put back first in the queue, and the drive
+   * carries on when the episode ends or is skipped.
+   */
+  playFromLibrary(item: LibraryItem): Promise<void> {
+    return this.run(async () => {
+      await this.saveLibraryPosition(); // another saved episode that was playing
+      await this.deps.engine.setup();
+      this.attach();
+      const { current, phase } = this.state;
+      if (current && phase !== 'episode') {
+        this.queue.unshift(current); // replay it from its intro after the episode
+      }
+      this.justEnded = null;
+      this.lastSkip = null;
+      const nearEnd =
+        item.duration_ms !== null && item.position_ms >= item.duration_ms - 5_000;
+      const startMs = nearEnd ? 0 : item.position_ms; // finished: start over
+      const episode: EpisodeContinue = {
+        episode_id: item.episode_id,
+        title: item.title,
+        show_id: item.show_id,
+        show_title: item.show_title,
+        artwork_url: item.artwork_url,
+        audio_url: item.audio_url,
+        duration_ms: item.duration_ms,
+        start_ms: startMs,
+      };
+      this.set({
+        current: null,
+        episode,
+        library: item,
+        saved: true,
+        canKeepGoing: false,
+        notice: null,
+        error: null,
+      });
+      await this.deps.engine.load(
+        {
+          url: item.audio_url,
+          title: item.title,
+          artist: item.show_title,
+          artwork: item.artwork_url,
+        },
+        startMs,
+      );
+      this.lastLibrarySaveAt = this.now();
+      this.set({
+        phase: 'episode',
+        status: 'playing',
+        positionMs: startMs,
+        durationMs: item.duration_ms ?? 0,
+      });
+    });
+  }
+
+  /** Stop the library episode: back to the drive if there is one, else idle. */
+  private async leaveLibrary(positionMs?: number): Promise<void> {
+    await this.saveLibraryPosition(positionMs);
+    this.set({ library: null, episode: null });
+    if (this.state.sessionId) {
+      await this.advance();
+      return;
+    }
+    this.detach();
+    await this.deps.engine.stop().catch(() => undefined);
+    this.set({ ...IDLE });
+  }
+
+  /** PATCH the library position of the episode playing from the library, if any. */
+  private async saveLibraryPosition(positionMs?: number): Promise<void> {
+    const item = this.state.library;
+    if (!item) {
+      return;
+    }
+    const ms =
+      positionMs ?? (await this.deps.engine.getProgress()).positionMs;
+    this.lastLibrarySaveAt = this.now();
+    try {
+      await this.deps.api.updateLibraryPosition(item.episode_id, ms);
+    } catch {
+      // Offline: the next save (or the server's last known position) will do.
+    }
+  }
+
   remote(command: RemoteCommand): void {
     if (command === 'next') {
       this.skip();
@@ -476,11 +615,21 @@ export class PlayerController {
 
   /** Once a second: progress, listening time, `play` events, keep-going availability. */
   async tick(): Promise<void> {
-    const { status, phase, current } = this.state;
-    if (status !== 'playing' || !current) {
+    const { status, phase, current, library } = this.state;
+    if (status !== 'playing' || (!current && !library)) {
       return;
     }
     const { positionMs, durationMs } = await this.deps.engine.getProgress();
+    if (library) {
+      this.set({ positionMs, durationMs: durationMs || this.state.durationMs });
+      if (this.now() - this.lastLibrarySaveAt >= LIBRARY_SAVE_EVERY_MS) {
+        await this.saveLibraryPosition(positionMs);
+      }
+      return;
+    }
+    if (!current) {
+      return;
+    }
     if (phase === 'segment') {
       const delta = positionMs - this.lastPositionMs;
       if (delta > 0 && delta <= 2_500) {
@@ -534,7 +683,11 @@ export class PlayerController {
   }
 
   private async trackEnded(): Promise<void> {
-    const { phase, current } = this.state;
+    const { phase, current, library } = this.state;
+    if (library) {
+      await this.leaveLibrary(library.duration_ms ?? undefined);
+      return;
+    }
     if (!current) {
       return;
     }
@@ -565,7 +718,12 @@ export class PlayerController {
   }
 
   private async trackFailed(): Promise<void> {
-    const { phase, current } = this.state;
+    const { phase, current, library } = this.state;
+    if (library) {
+      this.set({ notice: "Couldn't play that episode" });
+      await this.leaveLibrary(this.state.positionMs);
+      return;
+    }
     if (current && phase === 'intro') {
       await this.load('segment', current.audio_url, current); // skip a broken intro
       return;
@@ -586,9 +744,9 @@ export class PlayerController {
       this.history.splice(0, Math.max(0, this.history.length - HISTORY_LIMIT));
     }
     if (this.queue.length === 0) {
-      await this.refill();
+      await this.refill(); // fresh segments before falling back on demoted ones
     }
-    const next = this.queue.shift();
+    const next = this.queue.shift() ?? this.demoted.shift();
     if (!next) {
       await this.deps.engine.stop().catch(() => undefined);
       this.set({
@@ -650,12 +808,15 @@ export class PlayerController {
           exclude: [...this.known].slice(-MAX_EXCLUDE),
           limit: FEED_BATCH,
         });
-        for (const segment of feed.segments) {
-          if (!this.known.has(segment.id)) {
-            this.known.add(segment.id);
-            this.queue.push(segment);
-          }
+        const fresh = feed.segments.filter(s => !this.known.has(s.id));
+        for (const segment of fresh) {
+          this.known.add(segment.id);
+          this.rank.set(segment.id, this.rank.size);
         }
+        // The server may not have the latest skips yet (events upload every 30 s).
+        const { kept, demoted } = splitSimilar(fresh, this.recentSkips);
+        this.queue.push(...kept);
+        this.demote(demoted);
         this.set({});
       } catch {
         // Offline: keep playing what's queued; the next advance tries again.
@@ -672,10 +833,45 @@ export class PlayerController {
     if (current && phase === 'intro') {
       urls.push(current.audio_url);
     }
-    for (const s of this.queue.slice(0, PREFETCH_AHEAD)) {
+    const ahead = [...this.queue, ...this.demoted].slice(0, PREFETCH_AHEAD);
+    for (const s of ahead) {
       urls.push(s.intro_audio_url, s.audio_url);
     }
     return this.deps.cache.prefetch(urls);
+  }
+
+  /**
+   * After a skip or not-for-me: move queued segments similar to `skipped` behind the rest
+   * (task 22), so the next one is different, before the server knows about the skip.
+   * Returns how many moved.
+   */
+  private avoidSimilar(skipped: FeedSegment): number {
+    if (skipped.embedding.length === 0) {
+      return 0;
+    }
+    this.recentSkips = [...this.recentSkips, skipped.embedding].slice(
+      -RECENT_SKIPS,
+    );
+    const { kept, demoted } = splitSimilar(this.queue, [skipped.embedding]);
+    if (demoted.length === 0) {
+      return 0;
+    }
+    this.queue = kept;
+    this.demote(demoted);
+    if (this.queue.length < MIN_QUEUE) {
+      this.refill().then(() => this.prefetch());
+    }
+    return demoted.length;
+  }
+
+  private demote(segments: FeedSegment[]): void {
+    if (segments.length === 0) {
+      return;
+    }
+    const order = (s: FeedSegment) => this.rank.get(s.id) ?? Infinity;
+    this.demoted = [...this.demoted, ...segments].sort(
+      (a, b) => order(a) - order(b),
+    );
   }
 
   private async segmentPositionMs(): Promise<number> {

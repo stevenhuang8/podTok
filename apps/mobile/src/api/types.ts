@@ -118,3 +118,16 @@ export interface EventBatchResult {
   inserted: number;
   duplicates: number;
 }
+
+/** GET /library item: a saved episode and where the listener got to (episode ms). */
+export interface LibraryItem {
+  episode_id: string;
+  title: string;
+  show_id: string;
+  show_title: string;
+  artwork_url: string | null;
+  audio_url: string;
+  duration_ms: number | null;
+  position_ms: number;
+  saved_at: string;
+}

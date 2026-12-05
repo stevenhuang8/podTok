@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from podtok_api.deps import CurrentUser, DbSession
+from podtok_api.feed_cache import FeedCache, get_feed_cache, invalidate_user_feeds
 from podtok_api.oauth import (
     IdTokenVerifier,
     OAuthTokenError,
@@ -166,4 +167,26 @@ def oauth_google(body: OAuthSignIn, db: DbSession, verifiers: Verifiers) -> Toke
 
 @router.get("/me")
 def me(user: CurrentUser) -> UserOut:
+    return UserOut.model_validate(user)
+
+
+class UserUpdate(BaseModel):
+    family_mode: bool | None = None
+
+    model_config = {"extra": "forbid"}
+
+
+@router.patch("/me")
+def update_me(
+    body: UserUpdate,
+    db: DbSession,
+    user: CurrentUser,
+    cache: Annotated[FeedCache, Depends(get_feed_cache)],
+) -> UserOut:
+    """Change account settings (Settings screen). Only the fields sent are changed."""
+    if body.family_mode is not None and body.family_mode != user.family_mode:
+        user.family_mode = body.family_mode
+        db.commit()
+        # Family mode filters the feed: don't serve a cached feed from before the switch.
+        invalidate_user_feeds(db, cache, user.id)
     return UserOut.model_validate(user)

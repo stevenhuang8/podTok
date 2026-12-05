@@ -69,7 +69,11 @@ export function FeedScreen() {
     />
   );
 
-  if (state.status === 'out_of_segments' || !state.current) {
+  const { current, episode, phase, library } = state;
+  if (
+    state.status === 'out_of_segments' ||
+    !(current || (library && episode))
+  ) {
     return (
       <Screen>
         <Title>That's everything for now</Title>
@@ -86,8 +90,14 @@ export function FeedScreen() {
     );
   }
 
-  const { current, episode, phase } = state;
-  const label = phase ? PHASE_LABEL[phase] : null;
+  const label = library
+    ? 'From your library'
+    : phase
+    ? PHASE_LABEL[phase]
+    : null;
+  const artwork = episode?.artwork_url ?? current?.artwork_url ?? null;
+  const showName = current?.show_name ?? episode?.show_title ?? '';
+  const title = episode?.title ?? current?.title ?? showName;
   const fraction =
     state.durationMs > 0 ? Math.min(1, state.positionMs / state.durationMs) : 0;
   const playing = state.status === 'playing';
@@ -95,9 +105,9 @@ export function FeedScreen() {
   return (
     <Screen scroll>
       <View style={styles.nowPlaying}>
-        {current.artwork_url ? (
+        {artwork ? (
           <Image
-            source={{ uri: current.artwork_url }}
+            source={{ uri: artwork }}
             style={styles.artwork}
             accessibilityIgnoresInvertColors
           />
@@ -111,10 +121,10 @@ export function FeedScreen() {
             </Text>
           ) : null}
           <Text style={type.heading} numberOfLines={3} testID="segment-title">
-            {episode?.title ?? current.title ?? current.show_name}
+            {title}
           </Text>
           <Text style={type.caption} testID="show-name">
-            {current.show_name}
+            {showName}
           </Text>
         </View>
       </View>
@@ -151,7 +161,7 @@ export function FeedScreen() {
         />
         <RoundButton
           testID="skip"
-          label="Skip"
+          label={library ? 'Stop the episode' : 'Skip'}
           glyph="⏭"
           onPress={() => player.skip()}
         />
@@ -175,30 +185,39 @@ export function FeedScreen() {
         />
       ) : null}
 
-      <View style={styles.grid}>
-        <Chip
-          testID="not-for-me"
-          label="Not for me"
-          onPress={() => player.notForMe()}
+      {library ? (
+        <Button
+          testID="leave-episode"
+          variant="secondary"
+          label={state.sessionId ? 'Back to the drive' : 'Stop'}
+          onPress={() => player.skip()}
         />
-        <Chip
-          testID="more-like-this"
-          label="More like this"
-          onPress={() => player.moreLikeThis()}
-        />
-        <Chip
-          testID="save"
-          label={state.saved ? 'Saved ✓' : 'Save'}
-          disabled={state.saved}
-          onPress={() => player.save()}
-        />
-        <Chip
-          testID="what-is-this"
-          label="What is this?"
-          onPress={() => player.whatIsThis()}
-        />
-      </View>
-      {endDrive}
+      ) : (
+        <View style={styles.grid}>
+          <Chip
+            testID="not-for-me"
+            label="Not for me"
+            onPress={() => player.notForMe()}
+          />
+          <Chip
+            testID="more-like-this"
+            label="More like this"
+            onPress={() => player.moreLikeThis()}
+          />
+          <Chip
+            testID="save"
+            label={state.saved ? 'Saved ✓' : 'Save'}
+            disabled={state.saved}
+            onPress={() => player.save()}
+          />
+          <Chip
+            testID="what-is-this"
+            label="What is this?"
+            onPress={() => player.whatIsThis()}
+          />
+        </View>
+      )}
+      {state.sessionId ? endDrive : null}
     </Screen>
   );
 }

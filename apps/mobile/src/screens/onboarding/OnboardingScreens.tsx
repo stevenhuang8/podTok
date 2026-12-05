@@ -20,7 +20,7 @@ import type { Topic } from '../../api/types';
 import { Body, Button, ErrorText, Screen, Title } from '../../components/ui';
 import type { OnboardingScreenProps, OpmlFile } from '../../navigation/types';
 import { colors, MIN_TOUCH, spacing, type } from '../../theme';
-import { topicEmoji } from './topicEmoji';
+import { TopicGrid, toggled } from '../../components/TopicCard';
 import { useFinishOnboarding } from './useFinishOnboarding';
 
 export const MIN_TOPICS = 3;
@@ -57,41 +57,6 @@ function Progress({ step }: { step: number }) {
 
 // --- 1. Topics ------------------------------------------------------------------------
 
-function TopicCard({
-  topic,
-  selected,
-  onToggle,
-}: {
-  topic: Topic;
-  selected: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <Pressable
-      testID={`topic-${topic.slug}`}
-      accessibilityRole="checkbox"
-      accessibilityLabel={topic.name}
-      accessibilityState={{ checked: selected }}
-      onPress={onToggle}
-      style={({ pressed }) => [
-        styles.card,
-        selected && styles.cardSelected,
-        pressed && styles.pressed,
-      ]}
-    >
-      <Text style={styles.cardIcon} importantForAccessibility="no">
-        {topicEmoji(topic.slug)}
-      </Text>
-      <Text
-        style={[styles.cardLabel, selected && styles.cardLabelSelected]}
-        numberOfLines={2}
-      >
-        {topic.name}
-      </Text>
-    </Pressable>
-  );
-}
-
 export function TopicSelectionScreen({
   navigation,
 }: OnboardingScreenProps<'TopicSelection'>) {
@@ -113,16 +78,7 @@ export function TopicSelectionScreen({
     load();
   }, [load]);
 
-  const toggle = (id: number) =>
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
+  const toggle = (id: number) => setSelected(prev => toggled(prev, id));
 
   const remaining = MIN_TOPICS - selected.size;
 
@@ -144,18 +100,7 @@ export function TopicSelectionScreen({
           size="large"
         />
       ) : (
-        <View style={styles.grid}>
-          {topics
-            .filter(t => t.parent_id === null)
-            .map(t => (
-              <TopicCard
-                key={t.id}
-                topic={t}
-                selected={selected.has(t.id)}
-                onToggle={() => toggle(t.id)}
-              />
-            ))}
-        </View>
+        <TopicGrid topics={topics} selected={selected} onToggle={toggle} />
       )}
 
       <Button
@@ -313,26 +258,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceRaised,
   },
   progressBarDone: { backgroundColor: colors.accent },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  card: {
-    width: '48%',
-    minHeight: MIN_TOUCH * 1.6,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: spacing.md,
-    justifyContent: 'center',
-    gap: spacing.xs,
-  },
-  cardSelected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.surfaceRaised,
-  },
-  pressed: { opacity: 0.75 },
-  cardIcon: { fontSize: 26 },
-  cardLabel: { fontSize: 17, fontWeight: '600', color: colors.textMuted },
-  cardLabelSelected: { color: colors.text },
   fileRow: {
     flexDirection: 'row',
     alignItems: 'center',

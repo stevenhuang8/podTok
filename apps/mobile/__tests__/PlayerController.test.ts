@@ -405,3 +405,117 @@ describe('PlayerController', () => {
     expect(p.player.getState().status).toBe('idle');
   });
 });
+
+describe('library playback', () => {
+  const saved = {
+    episode_id: 'ep-saved',
+    title: 'A saved episode',
+    show_id: 'show-saved',
+    show_title: 'Saved Show',
+    artwork_url: null,
+    audio_url: 'https://cdn.test/saved.mp3',
+    duration_ms: 3_000_000,
+    position_ms: 1_200_000,
+    saved_at: new Date(0).toISOString(),
+  };
+
+  test('plays from the saved position, saving it every 15 s, on pause and at the end', async () => {
+    const p = makePlayer([]);
+    await p.player.playFromLibrary(saved);
+    expect(p.engine.loads[0]).toMatchObject({
+      track: { url: saved.audio_url, title: saved.title, artist: 'Saved Show' },
+      startMs: saved.position_ms,
+    });
+    expect(p.player.getState()).toMatchObject({
+      status: 'playing',
+      phase: 'episode',
+      library: saved,
+      current: null,
+      sessionId: null,
+    });
+    expect(p.events.logged).toHaveLength(0); // no drive, no events
+
+    p.engine.positionMs += 5_000;
+    p.clock.t += 5_000;
+    await p.player.tick();
+    expect(p.positions).toEqual([]);
+    p.engine.positionMs += 10_000;
+    p.clock.t += 10_000;
+    await p.player.tick();
+    expect(p.positions).toEqual([['ep-saved', saved.position_ms + 15_000]]);
+
+    await p.player.togglePlay(); // pause saves
+    expect(p.positions).toHaveLength(2);
+    await p.player.togglePlay();
+
+    p.engine.end();
+    await settle();
+    expect(p.positions[p.positions.length - 1]).toEqual([
+      'ep-saved',
+      saved.duration_ms,
+    ]);
+    expect(p.player.getState()).toMatchObject({ status: 'idle', library: null });
+  });
+
+  test('a finished episode starts over', async () => {
+    const p = makePlayer([]);
+    await p.player.playFromLibrary({ ...saved, position_ms: saved.duration_ms });
+    expect(p.engine.loads[0].startMs).toBe(0);
+  });
+
+  test('back rewinds 15 s; skip stops and saves', async () => {
+    const p = makePlayer([]);
+    await p.player.playFromLibrary(saved);
+    await p.player.back();
+    expect(p.engine.positionMs).toBe(saved.position_ms - 15_000);
+    await p.player.skip();
+    expect(p.positions).toEqual([['ep-saved', saved.position_ms - 15_000]]);
+    expect(p.player.getState().status).toBe('idle');
+    p.engine.end(); // listeners removed with no drive
+    await settle();
+    expect(p.positions).toHaveLength(1);
+  });
+
+  test('during a drive, the drive resumes with the interrupted segment', async () => {
+    const segs = batch(10);
+    const p = makePlayer([segs]);
+    await p.player.startDrive();
+    await finishIntro(p);
+    await p.player.playFromLibrary(saved);
+    expect(p.player.getState()).toMatchObject({
+      sessionId: 'session-1',
+      library: saved,
+      current: null,
+    });
+
+    p.engine.end();
+    await settle();
+    expect(p.player.getState()).toMatchObject({
+      current: segs[0],
+      phase: 'intro',
+      library: null,
+    });
+    expect(p.events.of('shown').map(e => e.segment_id)).toEqual([
+      segs[0].id,
+      segs[0].id,
+    ]);
+  });
+
+  test('ending the drive saves the library position', async () => {
+    const p = makePlayer([batch(10)]);
+    await p.player.startDrive();
+    await p.player.playFromLibrary(saved);
+    p.engine.positionMs = 1_500_000;
+    await p.player.endDrive();
+    expect(p.positions).toEqual([['ep-saved', 1_500_000]]);
+    expect(p.player.getState().status).toBe('idle');
+  });
+
+  test('starting a drive while an episode plays saves it first', async () => {
+    const p = makePlayer([batch(10)]);
+    await p.player.playFromLibrary(saved);
+    await p.player.startDrive();
+    expect(p.positions).toEqual([['ep-saved', saved.position_ms]]);
+    expect(p.player.getState()).toMatchObject({ library: null, phase: 'intro' });
+  });
+});

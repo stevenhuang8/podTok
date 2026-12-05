@@ -13,6 +13,8 @@ export interface AudioCache {
   uriFor(url: string): Promise<string>;
   /** Download these (in order) if they aren't cached yet. Never throws. */
   prefetch(urls: string[]): Promise<void>;
+  /** Delete every cached file (Settings → debug). */
+  clear(): Promise<void>;
 }
 
 /** Stable short file name for a URL (FNV-1a), keeping the extension for the player. */
@@ -62,6 +64,16 @@ export class FsAudioCache implements AudioCache {
       await this.prune(new Set(urls.map(u => this.fileFor(u))));
     } catch {
       // Prefetching is best effort: playback falls back to streaming.
+    }
+  }
+
+  async clear(): Promise<void> {
+    try {
+      for (const f of await readDir(this.dir)) {
+        await unlink(f.path).catch(() => undefined);
+      }
+    } catch {
+      // No cache directory yet: nothing to clear.
     }
   }
 

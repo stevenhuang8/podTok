@@ -55,9 +55,9 @@ function OnboardingNavigator() {
   );
 }
 
-function MainNavigator() {
+function MainNavigator({ userId }: { userId: string }) {
   return (
-    <PlayerProvider>
+    <PlayerProvider userId={userId}>
       <MainTabs />
     </PlayerProvider>
   );
@@ -105,7 +105,7 @@ export function RootNavigator() {
   if (!state.user.onboarding_completed) {
     return <OnboardingNavigator />;
   }
-  return <MainNavigator />;
+  return <MainNavigator userId={state.user.id} />;
 }
 
 const styles = StyleSheet.create({

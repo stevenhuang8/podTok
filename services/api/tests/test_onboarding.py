@@ -178,6 +178,31 @@ def test_opml_import_subscribes_and_adds_show_topics(client, db, auth_headers):
     assert again.json()["subscribed_shows"] == 2
 
 
+def test_reposting_without_a_file_keeps_subscription_topics(client, db, auth_headers):
+    """Settings re-posts the chosen topics only; topics from subscriptions must survive."""
+    show = _show(db, f"https://feeds.example.com/{uuid.uuid4()}", "business")
+    (business, science, history) = _topic_ids(db, "business", "science", "history")
+    client.post(
+        "/onboarding",
+        headers=auth_headers,
+        data={"topic_ids": [science, business]},
+        files={"opml_file": ("subs.opml", _opml(show.rss_url), "text/x-opml")},
+    )
+    user = _user(db, auth_headers, client)
+    assert _interests(db, user)[business] == (1.0, InterestSource.ONBOARDING)
+
+    # Settings: drop business and science, add history. No file.
+    resp = client.post("/onboarding", headers=auth_headers, data={"topic_ids": [history]})
+    assert resp.status_code == 200
+    assert resp.json()["topic_ids"] == [history]
+    assert resp.json()["subscribed_shows"] == 1
+    db.expire_all()
+    interests = _interests(db, user)
+    assert interests[history] == (1.0, InterestSource.ONBOARDING)
+    assert interests[business] == (0.5, InterestSource.ONBOARDING)  # back to the subscription
+    assert science not in interests
+
+
 @pytest.mark.parametrize(
     "content",
     [b"this is not xml", b"<rss><channel/></rss>", b"x" * 1_000_001],

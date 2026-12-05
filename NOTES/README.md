@@ -23,7 +23,9 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 24 | Analytics pipeline (v1 metrics) | `081f804` | [task-24-analytics.md](task-24-analytics.md) |
 | 19 | Mobile app setup and navigation | `df47519` | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
 | 20 | Mobile onboarding flow | `7d6e204` | [task-20-mobile-onboarding.md](task-20-mobile-onboarding.md) |
-| 21 | Mobile feed player | (not committed yet) | [task-21-mobile-player.md](task-21-mobile-player.md) |
+| 21 | Mobile feed player | `ffd31b7` | [task-21-mobile-player.md](task-21-mobile-player.md) |
+| 22 | On-device rerank after skips | (not committed yet) | [task-22-on-device-rerank.md](task-22-on-device-rerank.md) |
+| 23 | Mobile library and settings | (not committed yet) | [task-23-library-settings.md](task-23-library-settings.md) |
 
 ## Status of the rest (2026-12-04)
 
@@ -63,7 +65,13 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 - **Task 21 is done (not run on a device):** the drive player: intro → segment, all
   controls, `play`/`complete`/feedback events queued in AsyncStorage, prefetch of the
   next 3, keep-going. `GET /feed` now also returns `start_ms`/`end_ms`.
-- **Now unblocked:** 22 (on-device rerank after skips), 23 (library, settings), 25.
+- **Task 22 is done:** after a skip or not-for-me, queued segments similar to it
+  (cosine above 0.6) move behind the rest; new batches are checked against recent skips.
+- **Task 23 is done (not run on a device):** Library tab (resume, swipe to remove, pull to
+  refresh) and Settings (family mode via new `PATCH /me`, interests, sign out, about,
+  dev-only debug). Fixed: re-posting onboarding dropped subscription interests; family
+  mode now clears cached feeds; queued events are stored per user.
+- **Now unblocked:** 25 (end-to-end test).
 
 ## Still needed from you to run task 11 (seed backfill: 500 episodes from 50 shows)
 
@@ -97,7 +105,10 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   notes). Real podcast files haven't been processed.
 - **Task 10:** benchmarked on synthetic vectors only; re-check on real embeddings after
   task 11.
+- **Task 22:** the similarity threshold (0.6) is provisional; calibrate it on real segments
+  after task 11 (query in the task 22 notes).
 - **Task 17:** `feed_requests` has no retention yet; add one before real traffic.
+- **Task 23:** the privacy and terms links are placeholder `.invalid` URLs.
 - **The mobile app has not been run on a device or simulator.** This machine has no Xcode,
   CocoaPods or Android SDK. Its Jest/tsc/ESLint checks pass (see task 19).
 
