@@ -10,7 +10,9 @@ export async function fetchFeed(input: {
   exclude?: string[];
   limit?: number;
 }): Promise<Feed> {
-  const params: Record<string, string | number> = { session_id: input.sessionId };
+  const params: Record<string, string | number> = {
+    session_id: input.sessionId,
+  };
   if (input.exclude?.length) {
     params.exclude = input.exclude.join(',');
   }

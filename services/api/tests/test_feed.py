@@ -30,6 +30,8 @@ FIELDS = {
     "artwork_url",
     "title",
     "topics",
+    "start_ms",
+    "end_ms",
     "duration_ms",
     "audio_url",
     "intro_audio_url",

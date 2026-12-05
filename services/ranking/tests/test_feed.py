@@ -64,6 +64,8 @@ def cand(show="a", topics=("science",), score_=0.0, sources=("ann",), **kw):
         artwork_url=None,
         title="t",
         topics=list(topics),
+        start_ms=0,
+        end_ms=300_000,
         duration_ms=300_000,
         audio_url="a",
         intro_audio_url="i",

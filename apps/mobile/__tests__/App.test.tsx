@@ -65,9 +65,7 @@ test('sign up -> onboarding -> main app', async () => {
 
   await fireEvent.press(await screen.findByTestId('skip-onboarding'));
 
-  expect(
-    await screen.findByText('The drive feed player arrives in task 21.'),
-  ).toBeTruthy();
+  expect(await screen.findByText('Ready when you are')).toBeTruthy();
   const onboarding = requests.find(r => r.url === '/onboarding')!;
   expect(onboarding.headers.Authorization).toBe('Bearer jwt-token');
 });

@@ -41,6 +41,8 @@ class FeedSegment(BaseModel):
     artwork_url: str | None
     title: str | None
     topics: list[str]
+    start_ms: int  # where the segment sits in its episode
+    end_ms: int
     duration_ms: int
     audio_url: str
     intro_audio_url: str
@@ -125,6 +127,8 @@ def get_feed(
                 artwork_url=i.artwork_url,
                 title=i.title,
                 topics=i.topics,
+                start_ms=i.start_ms,
+                end_ms=i.end_ms,
                 duration_ms=i.duration_ms,
                 audio_url=i.audio_url,
                 intro_audio_url=i.intro_audio_url,

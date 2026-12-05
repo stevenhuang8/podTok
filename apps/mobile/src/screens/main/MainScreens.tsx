@@ -3,17 +3,10 @@ import React from 'react';
 import { useAuth, useUser } from '../../auth/AuthContext';
 import { Body, Button, Screen, Title } from '../../components/ui';
 
-// Placeholders for the navigation skeleton (task 19).
-// Feed player: task 21. Library and Settings: task 23.
+// Placeholders for the navigation skeleton (task 19). Library and Settings: task 23.
+// The feed player (task 21) is in FeedScreen.tsx.
 
-export function FeedScreen() {
-  return (
-    <Screen>
-      <Title>Now playing</Title>
-      <Body muted>The drive feed player arrives in task 21.</Body>
-    </Screen>
-  );
-}
+export { FeedScreen } from './FeedScreen';
 
 export function LibraryScreen() {
   return (

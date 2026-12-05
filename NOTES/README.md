@@ -14,7 +14,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 10 | ANN retrieval in pgvector | `720f012` | [task-10-ann-retrieval.md](task-10-ann-retrieval.md) |
 | 11 | Seed backfill tooling (run pending) | `7a6d7bc` | [task-11-seed-backfill.md](task-11-seed-backfill.md) |
 | 16 | Feed retrieval and heuristic ranker | `7a6d7bc` | [task-16-feed-ranker.md](task-16-feed-ranker.md) |
-| 17 | Feed API (`GET /feed`) | (not committed yet) | [task-17-feed-api.md](task-17-feed-api.md) |
+| 17 | Feed API (`GET /feed`) | `549942e` | [task-17-feed-api.md](task-17-feed-api.md) |
 | 12 | Authentication (sign-up, sign-in) | `6441524` | [task-12-auth.md](task-12-auth.md) |
 | 13 | Topics and onboarding | `aefa506` | [task-13-topics-onboarding.md](task-13-topics-onboarding.md) |
 | 14 | Drive session management | `69c04a5` | [task-14-drive-sessions.md](task-14-drive-sessions.md) |
@@ -23,6 +23,7 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
 | 24 | Analytics pipeline (v1 metrics) | `081f804` | [task-24-analytics.md](task-24-analytics.md) |
 | 19 | Mobile app setup and navigation | `df47519` | [task-19-mobile-setup.md](task-19-mobile-setup.md) |
 | 20 | Mobile onboarding flow | `7d6e204` | [task-20-mobile-onboarding.md](task-20-mobile-onboarding.md) |
+| 21 | Mobile feed player | (not committed yet) | [task-21-mobile-player.md](task-21-mobile-player.md) |
 
 ## Status of the rest (2026-12-04)
 
@@ -59,7 +60,10 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   per-request cache in Redis invalidated by new session events, `feed_requests` metrics
   table, mobile `fetchFeed()`. Also fixed: the work queue's claim could take more rows
   than its limit (see the task 17 notes).
-- **Now unblocked:** 21 (mobile player), then 22, 23 and 25.
+- **Task 21 is done (not run on a device):** the drive player: intro → segment, all
+  controls, `play`/`complete`/feedback events queued in AsyncStorage, prefetch of the
+  next 3, keep-going. `GET /feed` now also returns `start_ms`/`end_ms`.
+- **Now unblocked:** 22 (on-device rerank after skips), 23 (library, settings), 25.
 
 ## Still needed from you to run task 11 (seed backfill: 500 episodes from 50 shows)
 
@@ -88,8 +92,9 @@ Task specs live in `.taskmaster/tasks/tasks.json` (`npx task-master show <id>`).
   see the task 7 notes). The review page hasn't been clicked through in a browser.
 - **Task 8:** OpenAI TTS hasn't been run for real, and nobody has listened to the intros by
   ear (whisper transcription stood in).
-- **Task 9:** Ogg Opus playback hasn't been tried in a browser or on a phone (task 21 will
-  show it). Real podcast files haven't been processed.
+- **Task 9 / 21:** iOS's AVPlayer very likely can't play the Ogg Opus segments and
+  intros; check first on a device, then switch to Opus-in-CAF or AAC (see the task 21
+  notes). Real podcast files haven't been processed.
 - **Task 10:** benchmarked on synthetic vectors only; re-check on real embeddings after
   task 11.
 - **Task 17:** `feed_requests` has no retention yet; add one before real traffic.

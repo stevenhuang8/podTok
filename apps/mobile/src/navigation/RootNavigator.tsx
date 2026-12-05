@@ -4,6 +4,7 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthContext';
+import { PlayerProvider } from '../player/PlayerContext';
 import { SignInScreen } from '../screens/auth/SignInScreen';
 import { SignUpScreen } from '../screens/auth/SignUpScreen';
 import {
@@ -55,6 +56,14 @@ function OnboardingNavigator() {
 }
 
 function MainNavigator() {
+  return (
+    <PlayerProvider>
+      <MainTabs />
+    </PlayerProvider>
+  );
+}
+
+function MainTabs() {
   return (
     <Tabs.Navigator
       screenOptions={{

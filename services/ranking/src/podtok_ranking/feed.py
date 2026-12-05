@@ -99,6 +99,8 @@ class Candidate:
     artwork_url: str | None
     title: str | None
     topics: list[str]
+    start_ms: int  # position in the episode
+    end_ms: int
     duration_ms: int
     audio_url: str
     intro_audio_url: str
@@ -124,6 +126,8 @@ class FeedItem:
     artwork_url: str | None
     title: str | None
     topics: list[str]
+    start_ms: int  # position in the episode, for keep-going and library saves
+    end_ms: int
     duration_ms: int
     audio_url: str
     intro_audio_url: str
@@ -273,6 +277,8 @@ class FeedRanker:
                 artwork_url=c.artwork_url,
                 title=c.title,
                 topics=list(c.topics),
+                start_ms=c.start_ms,
+                end_ms=c.end_ms,
                 duration_ms=c.duration_ms,
                 audio_url=c.audio_url,
                 intro_audio_url=c.intro_audio_url,
@@ -474,6 +480,8 @@ def load_candidates(session: Session, sources: dict[uuid.UUID, set[str]]) -> lis
             Segment.episode_id,
             Segment.title,
             Segment.topics,
+            Segment.start_ms,
+            Segment.end_ms,
             Segment.duration_ms,
             Segment.audio_url,
             Segment.intro_audio_url,
@@ -505,6 +513,8 @@ def load_candidates(session: Session, sources: dict[uuid.UUID, set[str]]) -> lis
                 artwork_url=ep.artwork_url,
                 title=s.title,
                 topics=list(s.topics),
+                start_ms=s.start_ms,
+                end_ms=s.end_ms,
                 duration_ms=s.duration_ms,
                 audio_url=s.audio_url,
                 intro_audio_url=s.intro_audio_url,

@@ -47,6 +47,9 @@ export interface FeedSegment {
   artwork_url: string | null;
   title: string | null;
   topics: string[];
+  /** Where the segment sits in its episode. */
+  start_ms: number;
+  end_ms: number;
   duration_ms: number;
   audio_url: string;
   intro_audio_url: string;
@@ -58,4 +61,60 @@ export interface FeedSegment {
 export interface Feed {
   session_id: string;
   segments: FeedSegment[];
+}
+
+export interface DriveSession {
+  id: string;
+  started_at: string;
+  ended_at: string | null;
+  expected_duration_ms: number | null;
+  route_type: string | null;
+  session_intent_topic: string | null;
+}
+
+/** GET /episodes/{id}/continue: the full episode, to play from start_ms. */
+export interface EpisodeContinue {
+  episode_id: string;
+  title: string;
+  show_id: string;
+  show_title: string;
+  artwork_url: string | null;
+  audio_url: string;
+  duration_ms: number | null;
+  start_ms: number;
+}
+
+export type PlaybackEventType =
+  | 'shown'
+  | 'intro_heard'
+  | 'play'
+  | 'skip'
+  | 'complete'
+  | 'rewind'
+  | 'voice_command'
+  | 'not_for_me'
+  | 'more_like_this'
+  | 'keep_going'
+  | 'save'
+  | 'survey_answer'
+  | 'drive_start'
+  | 'drive_end';
+
+/** One item of POST /events. */
+export interface PlaybackEvent {
+  id: string;
+  session_id: string | null;
+  segment_id: string | null;
+  type: PlaybackEventType;
+  position_ms?: number;
+  seconds_played?: number;
+  vehicle_moving?: boolean;
+  ts: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface EventBatchResult {
+  accepted: number;
+  inserted: number;
+  duplicates: number;
 }
